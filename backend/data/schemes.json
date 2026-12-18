@@ -1,0 +1,99 @@
+{
+  "metadata": {
+    "last_verified": "2026-12-18",
+    "sources": [
+      "Ministry of MSME Notification S.O. 1364(E) effective April 1, 2025",
+      "Pradhan Mantri Mudra Yojana (PMMY) / JanSamarth / PIB Oct 2024 enhancement",
+      "CBIC CGST Act 2017 & Notification No. 10/2019-Central Tax",
+      "Stand-Up India Scheme Guidelines"
+    ],
+    "disclaimer": "Reference rules for guidance only. Always verify final eligibility on official portals (udyamregistration.gov.in, jansamarth.in, gst.gov.in)."
+  },
+  "udyam_msme_classification": {
+    "effective_date": "2025-04-01",
+    "portal_url": "https://udyamregistration.gov.in",
+    "registration_fee": "Free (paperless via Aadhaar & PAN)",
+    "composite_rule": "Both investment in plant/machinery/equipment AND annual turnover must stay within the category cap. Export turnover is excluded.",
+    "tiers": [
+      {
+        "category": "Micro",
+        "max_investment_inr": 25000000,
+        "max_investment_label": "Up to ₹2.5 Crore",
+        "max_turnover_inr": 100000000,
+        "max_turnover_label": "Up to ₹10 Crore"
+      },
+      {
+        "category": "Small",
+        "max_investment_inr": 250000000,
+        "max_investment_label": "Up to ₹25 Crore",
+        "max_turnover_inr": 1000000000,
+        "max_turnover_label": "Up to ₹100 Crore"
+      },
+      {
+        "category": "Medium",
+        "max_investment_inr": 1250000000,
+        "max_investment_label": "Up to ₹125 Crore",
+        "max_turnover_inr": 5000000000,
+        "max_turnover_label": "Up to ₹500 Crore"
+      }
+    ]
+  },
+  "pm_mudra_yojana": {
+    "portal_url": "https://www.jansamarth.in",
+    "collateral_required": false,
+    "eligible_sectors": [
+      "Non-corporate, non-farm small/micro enterprises in manufacturing, trading, services, and allied agriculture"
+    ],
+    "categories": [
+      {
+        "name": "Shishu",
+        "min_inr": 0,
+        "max_inr": 50000,
+        "range_label": "Up to ₹50,000",
+        "best_for": "First-time micro-entrepreneurs, home kitchens, street vendors, tailoring, small retail"
+      },
+      {
+        "name": "Kishore",
+        "min_inr": 50001,
+        "max_inr": 500000,
+        "range_label": "₹50,001 to ₹5 Lakh",
+        "best_for": "Growing micro-businesses buying machinery, packaging equipment, or shop inventory"
+      },
+      {
+        "name": "Tarun",
+        "min_inr": 500001,
+        "max_inr": 1000000,
+        "range_label": "₹5,00,001 to ₹10 Lakh",
+        "best_for": "Established small enterprises expanding production or distribution"
+      },
+      {
+        "name": "Tarun Plus",
+        "min_inr": 1000001,
+        "max_inr": 2000000,
+        "range_label": "₹10,00,001 to ₹20 Lakh",
+        "best_for": "Repeat borrowers who successfully repaid previous Tarun loans"
+      }
+    ]
+  },
+  "gst_thresholds": {
+    "portal_url": "https://www.gst.gov.in",
+    "goods_only_standard_inr": 4000000,
+    "goods_only_standard_label": "₹40 Lakh annual aggregate turnover (most states)",
+    "goods_only_special_states_inr": 2000000,
+    "goods_only_special_states": [
+      "Arunachal Pradesh", "Manipur", "Meghalaya", "Mizoram",
+      "Nagaland", "Puducherry", "Sikkim", "Telangana", "Tripura", "Uttarakhand"
+    ],
+    "services_or_mixed_standard_inr": 2000000,
+    "services_or_mixed_standard_label": "₹20 Lakh annual aggregate turnover",
+    "services_special_states_inr": 1000000,
+    "services_special_states": ["Manipur", "Mizoram", "Nagaland", "Tripura"],
+    "mandatory_exceptions_note": "Mandatory GST registration from ₹1 applies for inter-state taxable supplies of goods or selling via e-commerce operators liable under Section 9(5) / Section 24."
+  },
+  "stand_up_india": {
+    "portal_url": "https://www.standupmitra.in",
+    "target_beneficiaries": "Women entrepreneurs and SC/ST entrepreneurs (age 18+) starting greenfield enterprises",
+    "loan_range_label": "₹10 Lakh to ₹1 Crore (composite term loan + working capital)",
+    "best_for": "Greenfield manufacturing, services, agri-allied, or trading units scaling beyond ₹10 Lakh"
+  }
+}

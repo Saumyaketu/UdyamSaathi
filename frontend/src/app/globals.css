@@ -1,0 +1,21 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --wa-bg: #efeae2;
+  --wa-header: #075e54;
+  --wa-teal: #128c7e;
+  --wa-outgoing: #d9fdd3;
+}
+
+body {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.wa-wallpaper {
+  background-color: #efeae2;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.05) 1px, transparent 1px);
+  background-size: 18px 18px;
+}

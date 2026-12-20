@@ -33,13 +33,14 @@ class UnitEconomicsResult(BaseModel):
 class Flow1VoiceResponse(BaseModel):
     mode: Literal["gemini_live", "demo_fallback"]
     fallback_reason: Optional[str] = None
+    intent: Literal["idea_analysis", "follow_up"] = "idea_analysis"
     language: str
     transcript: str
     english_summary: str
     reply_vernacular: str
     reply_english: str
     audio_url: Optional[str] = None
-    unit_economics: UnitEconomicsResult
+    unit_economics: Optional[UnitEconomicsResult] = None
     citations: list[str] = Field(default_factory=list)
 
 

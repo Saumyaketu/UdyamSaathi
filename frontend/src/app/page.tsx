@@ -226,13 +226,39 @@ export default function HomePage() {
     setIsLoading(true);
 
     try {
+      const flow1Msgs = messages.filter((m) => m.id !== "welcome" && m.flow === "flow1");
+      const flow1History = flow1Msgs
+        .flatMap((m, idx): { sender: "user" | "assistant"; text: string }[] => {
+          if (m.sender === "user" && m.text.startsWith("🎙️ Voice note sent")) {
+            return [];
+          }
+          if (
+            m.sender === "assistant" &&
+            m.transcript &&
+            m.transcript !== "Voice note processed" &&
+            flow1Msgs[idx - 1]?.text.startsWith("🎙️ Voice note sent")
+          ) {
+            return [
+              { sender: "user", text: m.transcript },
+              { sender: "assistant", text: m.text },
+            ];
+          }
+          return [{ sender: m.sender, text: m.text }];
+        })
+        .slice(-8);
       const res = await submitFlow1Voice({
         language,
         text: ideaText || undefined,
         audioBlob: audioToSend,
+        history: flow1History,
+        currentContext: flow1Data?.unit_economics
+          ? (flow1Data.unit_economics as unknown as Record<string, unknown>)
+          : null,
       });
-      setFlow1Data(res);
-      setWorkspaceTab("flow1");
+      if (res.unit_economics) {
+        setFlow1Data(res);
+        setWorkspaceTab("flow1");
+      }
       setMessages((prev) => [
         ...prev,
         {
@@ -272,7 +298,7 @@ export default function HomePage() {
         annualTurnoverInr: annualTurnover,
         loanAmountInr: loanAmount,
         state: stateName,
-        businessName: flow1Data?.unit_economics.business_type || "Homemade Pickles & Masala",
+        businessName: flow1Data?.unit_economics?.business_type || "Homemade Pickles & Masala",
         notes: inputText.trim() || undefined,
         documentFile: fileToSend,
       });

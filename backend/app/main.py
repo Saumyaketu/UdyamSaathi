@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -103,6 +104,8 @@ async def flow1_voice_onboard(
     language: str = Form("hi"),
     text: Optional[str] = Form(None),
     audio: Optional[UploadFile] = File(None),
+    history: Optional[str] = Form(None),
+    current_context: Optional[str] = Form(None),
 ) -> Flow1VoiceResponse:
     audio_bytes: bytes | None = None
     audio_mime = "audio/webm"
@@ -116,24 +119,45 @@ async def flow1_voice_onboard(
             detail="Please provide a voice recording or a text description of your business idea.",
         )
 
+    parsed_history: list[dict[str, str]] | None = None
+    if history:
+        try:
+            loaded = json.loads(history)
+            if isinstance(loaded, list):
+                parsed_history = loaded
+        except (ValueError, TypeError):
+            parsed_history = None
+
+    parsed_context: dict | None = None
+    if current_context:
+        try:
+            loaded_ctx = json.loads(current_context)
+            if isinstance(loaded_ctx, dict):
+                parsed_context = loaded_ctx
+        except (ValueError, TypeError):
+            parsed_context = None
+
     result = run_flow1_voice_onboard(
         language_code=language,
         text=text.strip() if text else None,
         audio_bytes=audio_bytes if audio_bytes else None,
         audio_mime=audio_mime,
+        history=parsed_history,
+        current_unit_economics=parsed_context,
     )
     unit_econ = result["unit_economics"]
 
-    save_unit_economics_snapshot(
-        language=language,
-        business_type=unit_econ.business_type,
-        city_or_region=unit_econ.city_or_region,
-        capital_inr=unit_econ.capital_inr,
-        selling_price_inr=unit_econ.selling_price_inr,
-        variable_cost_inr=unit_econ.variable_cost_inr,
-        break_even_units=unit_econ.break_even_units,
-        projected_monthly_profit_inr=unit_econ.projected_monthly_profit_inr,
-    )
+    if unit_econ is not None:
+        save_unit_economics_snapshot(
+            language=language,
+            business_type=unit_econ.business_type,
+            city_or_region=unit_econ.city_or_region,
+            capital_inr=unit_econ.capital_inr,
+            selling_price_inr=unit_econ.selling_price_inr,
+            variable_cost_inr=unit_econ.variable_cost_inr,
+            break_even_units=unit_econ.break_even_units,
+            projected_monthly_profit_inr=unit_econ.projected_monthly_profit_inr,
+        )
 
     audio_url = await synthesize_speech(result["reply_vernacular"], language)
     schemes_meta = load_schemes()["metadata"]["sources"]
@@ -141,6 +165,7 @@ async def flow1_voice_onboard(
     return Flow1VoiceResponse(
         mode=result["mode"],
         fallback_reason=result["fallback_reason"],
+        intent=result.get("intent", "idea_analysis"),
         language=language,
         transcript=result["transcript"],
         english_summary=result["english_summary"],

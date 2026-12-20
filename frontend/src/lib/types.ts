@@ -39,13 +39,14 @@ export interface UnitEconomicsResult {
 export interface Flow1VoiceResponse {
   mode: "gemini_live" | "demo_fallback";
   fallback_reason: string | null;
+  intent?: "idea_analysis" | "follow_up";
   language: string;
   transcript: string;
   english_summary: string;
   reply_vernacular: string;
   reply_english: string;
   audio_url: string | null;
-  unit_economics: UnitEconomicsResult;
+  unit_economics: UnitEconomicsResult | null;
   citations: string[];
 }
 

@@ -19,6 +19,7 @@ from app.schemas import (
     UnitEconomicsResult,
 )
 from app.services.knowledge_base import (
+    load_benchmarks,
     load_schemes,
     match_benchmark,
     recommend_mudra_tier,
@@ -95,42 +96,94 @@ def run_flow1_voice_onboard(
     text: str | None = None,
     audio_bytes: bytes | None = None,
     audio_mime: str = "audio/webm",
+    history: list[dict[str, str]] | None = None,
+    current_unit_economics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Process Flow 1: Regional voice/text idea -> structured unit economics + vernacular coaching."""
+    """Process Flow 1: Regional voice/text idea or follow-up question with conversation context."""
     lang_cfg = get_language_config(language_code)
-    benchmark = match_benchmark(text or "pickle")
+    benchmark = match_benchmark(text or "")
     client = _get_client()
+    recent_history = [
+        {
+            "role": "Founder" if str(m.get("sender", "")).lower() in ("user", "founder") else "UdyamSaathi",
+            "text": str(m.get("text", "")).strip()[:500],
+        }
+        for m in (history or [])[-8:]
+        if isinstance(m, dict) and str(m.get("text", "")).strip()
+    ]
+    has_prior_assistant = any(h["role"] == "UdyamSaathi" for h in recent_history)
 
     if client:
+        history_block = (
+            json.dumps(recent_history, ensure_ascii=False)
+            if recent_history
+            else "None (this is the first turn)."
+        )
+        context_block = (
+            json.dumps(current_unit_economics, ensure_ascii=False)
+            if current_unit_economics
+            else "None yet."
+        )
+        benchmark_block = (
+            json.dumps(benchmark, ensure_ascii=False)
+            if benchmark
+            else (
+                "No pre-built benchmark matched this query. "
+                "Do NOT assume pickle/achar unless the founder actually mentioned pickle/achar! "
+                "Estimate realistic Tier-2/3 Indian numbers for the exact business discussed."
+            )
+        )
+        greeting_rule = (
+            "Do NOT start with 'नमस्ते!' or re-introduce yourself—continue the ongoing conversation naturally."
+            if has_prior_assistant
+            else "Keep your opening warm and natural."
+        )
+
         prompt = f"""
 You are UdyamSaathi, an encouraging, practical vernacular AI co-founder for first-time Indian micro-entrepreneurs.
 Target language for 'reply_vernacular': {lang_cfg.name} ({lang_cfg.native_name}).
-Use simple everyday spoken {lang_cfg.name} (no complex English MBA jargon!).
+Use simple everyday spoken {lang_cfg.name} (no complex English MBA jargon!). {greeting_rule}
 
-Grounded local benchmark reference (use as calibration if user omits cost details):
-{json.dumps(benchmark, ensure_ascii=False)}
+Recent conversation history (oldest to newest):
+{history_block}
 
-User input text (may be empty if voice audio is attached): {text or "(see attached voice note)"}
+Active business unit economics currently shown in the founder's workspace:
+{context_block}
+
+Grounded local benchmark reference (ONLY use if it matches the founder's actual business):
+{benchmark_block}
+
+Latest founder input text (may be empty if voice audio is attached): {text or "(see attached voice note)"}
+
+First classify the founder's latest message into one of two intents:
+1. "idea_analysis": The founder is proposing a NEW business idea, OR updating the city, capital/budget, selling price, or cost assumptions.
+   - Return realistic unit economics strictly for THAT exact business (e.g., restaurant/cafe -> thali/plate/meal realism, bakery/cake -> 500g cake, pickle -> 500g jar).
+   - Compute break-even rounded UP: ceil(monthly_fixed_overhead_inr / (selling_price_inr - variable_cost_inr)). For example, 2500 / 62 = 40.32 -> 41 (NOT 40!). Mention that exact rounded-up number in 'reply_vernacular'.
+   - Give 1 concrete next step specific to that business.
+2. "follow_up": The founder is asking a follow-up question about the CURRENT business in conversation history/workspace (e.g. "which dishes should I sell?", "how to get first customers?", "what license do I need?", "is my budget enough?").
+   - Answer THAT EXACT question practically and specifically for the active business (e.g., if the active business is a restaurant, suggest 4-5 starter dishes/thalis with realistic Tier-2/3 prices—NEVER switch back to pickles or force break-even boilerplate unless asked!).
+   - Set "unit_economics" fields (business_type through risks) to null so the workspace keeps showing the active business.
 
 Return ONLY valid JSON with these exact keys:
 {{
+  "intent": "idea_analysis" or "follow_up",
   "transcript": "verbatim or clean transcription of what the founder said in original language",
-  "english_summary": "1-sentence English summary of the business idea, city, and budget",
-  "business_type": "short business title",
-  "city_or_region": "city/town mentioned or India (Tier-2/3)",
+  "english_summary": "1-sentence English summary of the latest idea or follow-up question",
+  "business_type": "short business title (null if follow_up)",
+  "city_or_region": "city/town mentioned or India (Tier-2/3) (null if follow_up)",
   "capital_inr": 15000,
-  "unit_name": "e.g. 500g Glass Jar",
+  "unit_name": "e.g. 500g Glass Jar or 1 Standard Thali (null if follow_up)",
   "selling_price_inr": 140,
   "variable_cost_inr": 78,
   "monthly_fixed_overhead_inr": 2500,
   "target_monthly_units": 150,
   "cost_breakdown": [
     {{"item": "Raw ingredients", "cost_inr": 48}},
-    {{"item": "Packaging & jar", "cost_inr": 20}},
+    {{"item": "Packaging", "cost_inr": 20}},
     {{"item": "Fuel & misc", "cost_inr": 10}}
   ],
   "risks": ["risk 1", "risk 2", "risk 3"],
-  "reply_vernacular": "Warm 3-sentence coaching reply in {lang_cfg.name} sharing selling price, per-unit profit, break-even units, and 1 practical next step.",
+  "reply_vernacular": "Helpful 3-4 sentence reply in {lang_cfg.name}. For idea_analysis: share selling price, per-unit profit, exact ceil break-even units, and 1 practical next step. For follow_up: directly answer the founder's question for the active business.",
   "reply_english": "Accurate English translation of reply_vernacular."
 }}
 """
@@ -140,49 +193,82 @@ Return ONLY valid JSON with these exact keys:
                 types.Part.from_bytes(data=audio_bytes, mime_type=audio_mime or "audio/webm")
             )
 
-        try:
-            response = client.models.generate_content(
-                model=settings.GEMINI_MODEL,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    temperature=0.3,
-                ),
-            )
-            parsed = json.loads(_strip_json_fences(response.text or "{}"))
-            unit_econ = _build_unit_economics(parsed)
-            return {
-                "mode": "gemini_live",
-                "fallback_reason": None,
-                "transcript": parsed.get("transcript") or (text or "Voice note processed"),
-                "english_summary": parsed.get("english_summary") or unit_econ.business_type,
-                "reply_vernacular": parsed.get("reply_vernacular", ""),
-                "reply_english": parsed.get("reply_english", ""),
-                "unit_economics": unit_econ,
-            }
-        except Exception as exc:
-            fallback_reason = f"Gemini fallback triggered: {type(exc).__name__}"
+        last_exc: Exception | None = None
+        for model_name in (settings.GEMINI_MODEL, "gemini-2.5-flash-lite"):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        temperature=0.3,
+                    ),
+                )
+                parsed = json.loads(_strip_json_fences(response.text or "{}"))
+                intent = (
+                    "follow_up"
+                    if parsed.get("intent") == "follow_up" and (current_unit_economics or recent_history)
+                    else "idea_analysis"
+                )
+                unit_econ: UnitEconomicsResult | None = None
+                if intent == "idea_analysis":
+                    has_numbers = any(
+                        parsed.get(k) is not None
+                        for k in ("selling_price_inr", "variable_cost_inr", "business_type")
+                    )
+                    if has_numbers:
+                        unit_econ = _build_unit_economics(parsed)
+                    elif current_unit_economics:
+                        intent = "follow_up"
+
+                return {
+                    "mode": "gemini_live",
+                    "fallback_reason": None,
+                    "intent": intent,
+                    "transcript": parsed.get("transcript") or (text or "Voice note processed"),
+                    "english_summary": parsed.get("english_summary")
+                    or (unit_econ.business_type if unit_econ else "Follow-up guidance"),
+                    "reply_vernacular": parsed.get("reply_vernacular", ""),
+                    "reply_english": parsed.get("reply_english", ""),
+                    "unit_economics": unit_econ,
+                }
+            except Exception as exc:
+                last_exc = exc
+                err_text = str(exc)
+                if "503" not in err_text and "429" not in err_text and "UNAVAILABLE" not in err_text:
+                    break
+        status_hint = ""
+        if last_exc is not None:
+            for code in ("503", "429", "500"):
+                if code in str(last_exc):
+                    status_hint = f" ({code})"
+                    break
+        fallback_reason = f"Gemini fallback triggered: {type(last_exc).__name__}{status_hint}"
     else:
         fallback_reason = "GEMINI_API_KEY not configured (running grounded offline demo mode)"
 
     # Deterministic grounded Demo Fallback
+    fallback_benchmark = benchmark or load_benchmarks()["benchmarks"][0]
     cost_items = [
         {"item": k.replace("_", " ").title(), "cost_inr": v}
-        for k, v in benchmark["cost_breakdown"].items()
+        for k, v in fallback_benchmark["cost_breakdown"].items()
     ]
-    capital = float(benchmark["typical_startup_capex_inr"] + benchmark["typical_working_capital_inr"])
+    capital = float(
+        fallback_benchmark["typical_startup_capex_inr"]
+        + fallback_benchmark["typical_working_capital_inr"]
+    )
     unit_econ = _build_unit_economics(
         {
-            "business_type": benchmark["business_type"],
+            "business_type": fallback_benchmark["business_type"],
             "city_or_region": "Jaipur, Rajasthan",
             "capital_inr": capital,
-            "unit_name": benchmark["unit_name"],
-            "selling_price_inr": benchmark["suggested_selling_price_inr"],
-            "variable_cost_inr": benchmark["variable_cost_per_unit_inr"],
-            "monthly_fixed_overhead_inr": benchmark["monthly_fixed_overhead_inr"],
-            "target_monthly_units": benchmark["suggested_monthly_target_units"],
+            "unit_name": fallback_benchmark["unit_name"],
+            "selling_price_inr": fallback_benchmark["suggested_selling_price_inr"],
+            "variable_cost_inr": fallback_benchmark["variable_cost_per_unit_inr"],
+            "monthly_fixed_overhead_inr": fallback_benchmark["monthly_fixed_overhead_inr"],
+            "target_monthly_units": fallback_benchmark["suggested_monthly_target_units"],
             "cost_breakdown": cost_items,
-            "risks": benchmark["key_risks"],
+            "risks": fallback_benchmark["key_risks"],
         }
     )
 
@@ -223,6 +309,7 @@ Return ONLY valid JSON with these exact keys:
     return {
         "mode": "demo_fallback",
         "fallback_reason": fallback_reason,
+        "intent": "idea_analysis",
         "transcript": text
         or "मैं जयपुर में ₹15,000 से घर का बना अचार का छोटा व्यवसाय शुरू करना चाहती हूँ।",
         "english_summary": f"{unit_econ.business_type} in {unit_econ.city_or_region} with ₹{int(unit_econ.capital_inr):,} capital",

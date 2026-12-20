@@ -22,16 +22,18 @@ def load_benchmarks() -> dict[str, Any]:
         return json.load(f)
 
 
-def match_benchmark(query_text: str) -> dict[str, Any]:
-    """Find the closest micro-business benchmark based on bilingual keyword overlap."""
+def match_benchmark(query_text: str) -> dict[str, Any] | None:
+    """Find the closest micro-business benchmark based on bilingual keyword overlap, or None if no match."""
+    cleaned = (query_text or "").strip().lower()
+    if not cleaned:
+        return None
     data = load_benchmarks()
     benchmarks: list[dict[str, Any]] = data.get("benchmarks", [])
-    lowered = (query_text or "").lower()
 
-    best_match = benchmarks[0]
+    best_match: dict[str, Any] | None = None
     best_score = 0
     for item in benchmarks:
-        score = sum(1 for kw in item.get("keywords", []) if kw.lower() in lowered)
+        score = sum(1 for kw in item.get("keywords", []) if kw.lower() in cleaned)
         if score > best_score:
             best_score = score
             best_match = item

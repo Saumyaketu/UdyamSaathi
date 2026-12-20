@@ -36,12 +36,20 @@ export async function submitFlow1Voice(params: {
   language: string;
   text?: string;
   audioBlob?: Blob | null;
+  history?: { sender: "user" | "assistant"; text: string }[];
+  currentContext?: Record<string, unknown> | null;
 }): Promise<Flow1VoiceResponse> {
   const formData = new FormData();
   formData.append("language", params.language);
   if (params.text) formData.append("text", params.text);
   if (params.audioBlob) {
     formData.append("audio", params.audioBlob, "voice_note.webm");
+  }
+  if (params.history?.length) {
+    formData.append("history", JSON.stringify(params.history));
+  }
+  if (params.currentContext) {
+    formData.append("current_context", JSON.stringify(params.currentContext));
   }
   const res = await fetch(`${API_BASE_URL}/api/flow1/voice-onboard`, {
     method: "POST",

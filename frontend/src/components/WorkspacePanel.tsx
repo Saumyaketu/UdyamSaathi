@@ -105,54 +105,56 @@ export default function WorkspacePanel({
       <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
         {activeTab === "flow1" && (
           <>
-            {!flow1Data ? (
+            {!flow1Data || !flow1Data.unit_economics ? (
               <EmptyState
                 title="Voice Idea Validation & Unit Economics"
                 description="Record a regional voice note or try the sample Jaipur Pickle preset in the WhatsApp chat to generate live break-even math, local cost breakdown, and risk alerts."
               />
-            ) : (
+            ) : (() => {
+              const ue = flow1Data.unit_economics;
+              return (
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-3 bg-emerald-50 border border-emerald-200 rounded-xl p-3.5">
                   <div>
                     <div className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
-                      {flow1Data.unit_economics.city_or_region}
+                      {ue.city_or_region}
                     </div>
                     <h3 className="text-lg font-bold text-slate-900">
-                      {flow1Data.unit_economics.business_type}
+                      {ue.business_type}
                     </h3>
                     <p className="text-xs text-slate-600 mt-0.5">
                       {flow1Data.english_summary}
                     </p>
                   </div>
                   <span className="text-xs font-semibold bg-white border border-emerald-200 text-emerald-800 px-2.5 py-1 rounded-full shrink-0">
-                    Capital: ₹{flow1Data.unit_economics.capital_inr.toLocaleString("en-IN")}
+                    Capital: ₹{ue.capital_inr.toLocaleString("en-IN")}
                   </span>
                 </div>
 
                 {/* KPI Grid */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <KpiCard
-                    label={`Selling / ${flow1Data.unit_economics.unit_name}`}
-                    value={`₹${flow1Data.unit_economics.selling_price_inr}`}
+                    label={`Selling / ${ue.unit_name}`}
+                    value={`₹${ue.selling_price_inr}`}
                     accent="emerald"
                   />
                   <KpiCard
                     label="Direct Cost / Unit"
-                    value={`₹${flow1Data.unit_economics.variable_cost_inr}`}
+                    value={`₹${ue.variable_cost_inr}`}
                     accent="slate"
                   />
                   <KpiCard
                     label="Break-Even / Mo"
                     value={
-                      flow1Data.unit_economics.break_even_units !== null
-                        ? `${flow1Data.unit_economics.break_even_units} units`
+                      ue.break_even_units !== null
+                        ? `${ue.break_even_units} units`
                         : "N/A"
                     }
                     accent="amber"
                   />
                   <KpiCard
                     label="Est. Monthly Profit"
-                    value={`₹${flow1Data.unit_economics.projected_monthly_profit_inr.toLocaleString("en-IN")}`}
+                    value={`₹${ue.projected_monthly_profit_inr.toLocaleString("en-IN")}`}
                     accent="emerald"
                   />
                 </div>
@@ -160,10 +162,10 @@ export default function WorkspacePanel({
                 {/* Cost Breakdown */}
                 <div className="border border-slate-200 rounded-xl p-3.5">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">
-                    Per-Unit Cost Breakdown ({flow1Data.unit_economics.unit_name})
+                    Per-Unit Cost Breakdown ({ue.unit_name})
                   </h4>
                   <div className="space-y-2">
-                    {flow1Data.unit_economics.cost_breakdown.map((c, idx) => (
+                    {ue.cost_breakdown.map((c, idx) => (
                       <div key={idx} className="flex items-center justify-between text-sm">
                         <span className="text-slate-700">{c.item}</span>
                         <span className="font-semibold text-slate-900">₹{c.cost_inr}</span>
@@ -171,7 +173,7 @@ export default function WorkspacePanel({
                     ))}
                     <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-sm font-bold text-emerald-700">
                       <span>Contribution Margin / Unit</span>
-                      <span>₹{flow1Data.unit_economics.contribution_margin_inr}</span>
+                      <span>₹{ue.contribution_margin_inr}</span>
                     </div>
                   </div>
                 </div>
@@ -184,7 +186,7 @@ export default function WorkspacePanel({
                       <span>Local Risk Watchlist</span>
                     </div>
                     <ul className="space-y-1.5 text-xs text-slate-700 list-disc pl-4">
-                      {flow1Data.unit_economics.risks.map((r, i) => (
+                      {ue.risks.map((r, i) => (
                         <li key={i}>{r}</li>
                       ))}
                     </ul>
@@ -196,18 +198,19 @@ export default function WorkspacePanel({
                       <span>Recommended Credit Fit</span>
                     </div>
                     <div className="text-sm font-bold text-slate-900">
-                      {flow1Data.unit_economics.recommended_mudra_tier}
+                      {ue.recommended_mudra_tier}
                     </div>
                     <div className="text-xs text-slate-700 mt-1">
-                      Limit: {flow1Data.unit_economics.mudra_limit_label} (Zero collateral)
+                      Limit: {ue.mudra_limit_label} (Zero collateral)
                     </div>
                     <p className="text-[11px] text-slate-500 mt-2">
-                      {flow1Data.unit_economics.assumptions_note}
+                      {ue.assumptions_note}
                     </p>
                   </div>
                 </div>
               </div>
-            )}
+              );
+            })()}
           </>
         )}
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import os
 import shutil
 import subprocess
 import uuid
@@ -20,11 +21,15 @@ LOCALIZED_SECTION_LABELS: dict[str, dict[str, str]] = {
         "masked_id": "मास्क किया गया नंबर / Masked ID (PII Protected)",
         "location": "शहर व राज्य / City & State",
         "activity": "व्यवसाय / Business Activity",
+        "supply": "व्यवसाय प्रकार / GST Supply Type",
         "schemes": "पात्रता एवं योजना अनुशंसा (Scheme Eligibility)",
         "udyam": "उद्यम श्रेणी / Udyam Category",
         "mudra": "पीएम मुद्रा श्रेणी / PM Mudra Tier",
         "gst": "जीएसटी स्थिति / GST Threshold Status",
-        "steps": "अगले कदम / Recommended Next Steps",
+        "docs": "ज़रूरी दस्तावेज़ चेकलिस्ट (Document Checklist)",
+        "steps": "बैंक व JanSamarth कदम (Application Steps)",
+        "fssai": "खाद्य सुरक्षा / लाइसेंस नोट (FSSAI Note)",
+        "print_btn": "PDF के रूप में प्रिंट / सेव करें (Print / Save PDF)",
         "footer": "उद्यमसाथी द्वारा जनित • संवेदनशील आधार/पैन अंक गोपनीयता हेतु मास्क किए गए हैं।",
     },
     "ta": {
@@ -34,11 +39,15 @@ LOCALIZED_SECTION_LABELS: dict[str, dict[str, str]] = {
         "masked_id": "மறைக்கப்பட்ட எண் / Masked ID (PII Protected)",
         "location": "நகரம் & மாநிலம் / City & State",
         "activity": "தொழில் / Business Activity",
+        "supply": "வணிக வகை / GST Supply Type",
         "schemes": "தகுதி மற்றும் திட்ட பரிந்துரை (Scheme Eligibility)",
         "udyam": "உத்யம் பிரிவு / Udyam Category",
         "mudra": "பிஎம் முத்ரா நிலை / PM Mudra Tier",
         "gst": "ஜிஎஸ்டி நிலை / GST Threshold Status",
-        "steps": "அடுத்த படிகள் / Recommended Next Steps",
+        "docs": "தேவையான ஆவணங்கள் (Document Checklist)",
+        "steps": "வங்கி & JanSamarth படிகள் (Application Steps)",
+        "fssai": "உணவுப் பாதுகாப்பு குறிப்பு (FSSAI Note)",
+        "print_btn": "PDF ஆக அச்சிடுக / சேமிக்க (Print / Save PDF)",
         "footer": "UdyamSaathi மூலம் உருவாக்கப்பட்டது • தனிநபர் எண்கள் பாதுகாப்பாக மறைக்கப்பட்டுள்ளன.",
     },
     "mr": {
@@ -48,11 +57,15 @@ LOCALIZED_SECTION_LABELS: dict[str, dict[str, str]] = {
         "masked_id": "मास्क केलेला क्रमांक / Masked ID (PII Protected)",
         "location": "शहर व राज्य / City & State",
         "activity": "व्यवसाय / Business Activity",
+        "supply": "व्यवसाय प्रकार / GST Supply Type",
         "schemes": "पात्रता व योजना शिफारस (Scheme Eligibility)",
         "udyam": "उद्यम श्रेणी / Udyam Category",
         "mudra": "पीएम मुद्रा टप्पा / PM Mudra Tier",
         "gst": "जीएसटी स्थिती / GST Threshold Status",
-        "steps": "पुढील पावले / Recommended Next Steps",
+        "docs": "आवश्यक कागदपत्रे यादी (Document Checklist)",
+        "steps": "बँक व JanSamarth टप्पे (Application Steps)",
+        "fssai": "अन्न सुरक्षा नोंद (FSSAI Note)",
+        "print_btn": "PDF म्हणून प्रिंट / सेव्ह करा (Print / Save PDF)",
         "footer": "UdyamSaathi द्वारे तयार • गोपनीयतेसाठी आधार/पॅन क्रमांक मास्क केले आहेत.",
     },
     "bn": {
@@ -62,11 +75,15 @@ LOCALIZED_SECTION_LABELS: dict[str, dict[str, str]] = {
         "masked_id": "মাস্ক করা নম্বর / Masked ID (PII Protected)",
         "location": "শহর ও রাজ্য / City & State",
         "activity": "ব্যবসা / Business Activity",
+        "supply": "ব্যবসার ধরন / GST Supply Type",
         "schemes": "যোগ্যতা ও প্রকল্প সুপারিশ (Scheme Eligibility)",
         "udyam": "উদ্যম শ্রেণি / Udyam Category",
         "mudra": "পিএম মুদ্রা স্তর / PM Mudra Tier",
         "gst": "জিএসটি অবস্থান / GST Threshold Status",
-        "steps": "পরবর্তী পদক্ষেপ / Recommended Next Steps",
+        "docs": "প্রয়োজনীয় নথির তালিকা (Document Checklist)",
+        "steps": "ব্যাংক ও JanSamarth ধাপসমূহ (Application Steps)",
+        "fssai": "খাদ্য সুরক্ষা নোট (FSSAI Note)",
+        "print_btn": "PDF হিসাবে প্রিন্ট / সেভ করুন (Print / Save PDF)",
         "footer": "UdyamSaathi দ্বারা প্রস্তুত • গোপনীয়তার জন্য আইডি নম্বর মাস্ক করা হয়েছে।",
     },
     "te": {
@@ -76,11 +93,15 @@ LOCALIZED_SECTION_LABELS: dict[str, dict[str, str]] = {
         "masked_id": "మాస్క్ చేసిన సంఖ్య / Masked ID (PII Protected)",
         "location": "నగరం & రాష్ట్రం / City & State",
         "activity": "వ్యాపారం / Business Activity",
+        "supply": "వ్యాపార రకం / GST Supply Type",
         "schemes": "అర్హత & పథకం సూచనలు (Scheme Eligibility)",
         "udyam": "ఉద్యమ్ వర్గం / Udyam Category",
         "mudra": "పిఎం ముద్రా స్థాయి / PM Mudra Tier",
         "gst": "జిఎస్టీ స్థితి / GST Threshold Status",
-        "steps": "తదుపరి దశలు / Recommended Next Steps",
+        "docs": "అవసరమైన పత్రాల జాబితా (Document Checklist)",
+        "steps": "బ్యాంకు & JanSamarth దశలు (Application Steps)",
+        "fssai": "ఆహార భద్రతా గమనిక (FSSAI Note)",
+        "print_btn": "PDF గా ప్రింట్ / సేవ్ చేయండి (Print / Save PDF)",
         "footer": "UdyamSaathi ద్వారా రూపొందించబడింది • గోప్యత కోసం ID సంఖ్యలు మాస్క్ చేయబడ్డాయి.",
     },
     "en": {
@@ -90,25 +111,33 @@ LOCALIZED_SECTION_LABELS: dict[str, dict[str, str]] = {
         "masked_id": "Masked ID Number (PII Protected)",
         "location": "City & State",
         "activity": "Proposed Business Activity",
+        "supply": "Supply Type (GST Basis)",
         "schemes": "Scheme Eligibility & Pre-Fill Summary",
         "udyam": "Udyam MSME Category",
         "mudra": "PM Mudra Loan Tier",
         "gst": "GST Threshold Status",
-        "steps": "Recommended Next Steps",
+        "docs": "Document Checklist",
+        "steps": "Bank & JanSamarth Application Steps",
+        "fssai": "License / FSSAI Note",
+        "print_btn": "Print / Save as PDF",
         "footer": "Generated by UdyamSaathi • Sensitive Aadhaar/PAN digits are masked for privacy.",
     },
 }
 
 
-def _find_headless_browser() -> str | None:
-    """Locate Edge or Chrome executable for crisp Indic Unicode HTML-to-PDF rendering."""
+def find_headless_browser() -> str | None:
+    """Locate Edge, Chrome, or Chromium executable across Windows and Linux."""
     candidates = [
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/usr/bin/google-chrome",
         shutil.which("msedge") or "",
         shutil.which("google-chrome") or "",
         shutil.which("chromium") or "",
+        shutil.which("chromium-browser") or "",
     ]
     for path in candidates:
         if path and Path(path).exists():
@@ -116,28 +145,94 @@ def _find_headless_browser() -> str | None:
     return None
 
 
-def generate_bilingual_form(
+def _browser_common_flags() -> list[str]:
+    flags = ["--headless=new", "--disable-gpu", "--disable-dev-shm-usage"]
+    if os.name != "nt":
+        flags.extend(["--no-sandbox", "--disable-software-rasterizer"])
+    return flags
+
+
+def render_html_to_pdf_with_fallback(html_path: Path, pdf_path: Path) -> tuple[bool, str | None]:
+    """
+    Convert an HTML file to PDF via Playwright (if installed) or headless Chromium/Edge.
+    Returns (success, engine_note).
+    """
+    # 1. Try headless browser binary (fast, zero extra Python deps)
+    browser = find_headless_browser()
+    if browser:
+        try:
+            subprocess.run(
+                [
+                    browser,
+                    *_browser_common_flags(),
+                    "--no-pdf-header-footer",
+                    f"--print-to-pdf={pdf_path}",
+                    html_path.resolve().as_uri(),
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=25,
+            )
+            if pdf_path.exists() and pdf_path.stat().st_size > 0:
+                return True, f"Rendered via headless browser ({Path(browser).name})"
+        except Exception:
+            pass
+
+    # 2. Try Playwright Chromium if installed (e.g. Render/Railway Docker builds)
+    try:
+        from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
+
+        with sync_playwright() as p:
+            pw_browser = p.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage"])
+            page = pw_browser.new_page()
+            page.goto(html_path.resolve().as_uri(), wait_until="networkidle")
+            page.pdf(path=str(pdf_path), format="A4", print_background=True)
+            pw_browser.close()
+        if pdf_path.exists() and pdf_path.stat().st_size > 0:
+            return True, "Rendered via Playwright Chromium"
+    except Exception:
+        pass
+
+    return (
+        False,
+        "PDF binary unavailable on this server — open the Printable Bilingual Summary and click 'Print / Save as PDF'.",
+    )
+
+
+def generate_bilingual_form_detailed(
     *,
     language_code: str,
     extracted: ExtractedDocFields,
     eligibility: EligibilityAssessment,
     loan_amount_inr: float,
     annual_turnover_inr: float,
-) -> tuple[str | None, str]:
+) -> tuple[str | None, str, str | None]:
     """
-    Create a bilingual Udyam + PM Mudra pre-fill summary HTML and convert to PDF if Edge/Chrome exists.
-    Returns (pdf_url_or_none, html_preview_url).
+    Create a bilingual Udyam + PM Mudra pre-fill summary HTML and convert to PDF if available.
+    Returns (pdf_url_or_none, html_preview_url, pdf_engine_note).
     """
     lang_cfg = get_language_config(language_code)
     labels = LOCALIZED_SECTION_LABELS.get(lang_cfg.code, LOCALIZED_SECTION_LABELS["en"])
     esc = html.escape
     generated_ts = datetime.now().strftime("%d %b %Y, %I:%M %p")
 
-    steps_html = "".join(
-        f"<li>{esc(step)}</li>" for step in eligibility.recommended_next_steps
-    )
+    docs_items = eligibility.document_checklist or []
+    bank_items = eligibility.bank_steps or eligibility.recommended_next_steps
+    docs_html = "".join(f"<li>{esc(doc)}</li>" for doc in docs_items)
+    steps_html = "".join(f"<li>{esc(step)}</li>" for step in bank_items)
     citations_html = "".join(
         f"<li>{esc(cite)}</li>" for cite in eligibility.citations
+    )
+    supply_label = (
+        "Services / Mixed (₹20L standard GST threshold)"
+        if eligibility.supply_type == "services"
+        else "Goods Only (₹40L standard GST threshold)"
+    )
+    fssai_block = (
+        f"""<div class="note-box"><strong>{esc(labels['fssai'])}:</strong> {esc(eligibility.fssai_note)}</div>"""
+        if eligibility.fssai_note
+        else ""
     )
 
     doc_html = f"""<!DOCTYPE html>
@@ -223,6 +318,31 @@ def generate_bilingual_form(
       font-size: 11px;
       color: #475569;
     }}
+    .note-box {{
+      margin-top: 12px;
+      padding: 10px 12px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      border-left: 4px solid #d97706;
+      border-radius: 6px;
+      font-size: 12.5px;
+      color: #78350f;
+    }}
+    .print-bar {{
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: 12px;
+    }}
+    .print-btn {{
+      background: #047857;
+      color: #ffffff;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }}
     @media print {{
       body {{ padding: 12px; }}
       .no-print {{ display: none; }}
@@ -230,6 +350,9 @@ def generate_bilingual_form(
   </style>
 </head>
 <body>
+  <div class="print-bar no-print">
+    <button class="print-btn" onclick="window.print()">🖨️ {esc(labels['print_btn'])}</button>
+  </div>
   <div class="header">
     <div>
       <div class="brand">UdyamSaathi • उद्यमसाथी</div>
@@ -246,6 +369,7 @@ def generate_bilingual_form(
     <tr><td class="key">{esc(labels['masked_id'])}</td><td><strong>{esc(extracted.masked_id_number)}</strong></td></tr>
     <tr><td class="key">{esc(labels['location'])}</td><td>{esc(extracted.city_or_state)}</td></tr>
     <tr><td class="key">{esc(labels['activity'])}</td><td>{esc(extracted.business_activity)}</td></tr>
+    <tr><td class="key">{esc(labels['supply'])}</td><td>{esc(supply_label)}</td></tr>
     <tr><td class="key">Requested Loan / Est. Turnover</td><td>Loan: ₹{int(loan_amount_inr):,} | Est. Annual Turnover: ₹{int(annual_turnover_inr):,}</td></tr>
   </table>
 
@@ -255,6 +379,10 @@ def generate_bilingual_form(
     <tr><td class="key">{esc(labels['mudra'])}</td><td><strong>{esc(eligibility.mudra_category)}</strong> ({esc(eligibility.mudra_limit_label)})<br/>Collateral Required: No (Zero Collateral under PMMY)</td></tr>
     <tr><td class="key">{esc(labels['gst'])}</td><td>{esc(eligibility.gst_status)}</td></tr>
   </table>
+
+  {fssai_block}
+
+  {f"<h2>{esc(labels['docs'])}</h2><ul>{docs_html}</ul>" if docs_html else ""}
 
   <h2>{esc(labels['steps'])}</h2>
   <ul>{steps_html}</ul>
@@ -275,27 +403,25 @@ def generate_bilingual_form(
     pdf_path: Path = settings.PDF_DIR / f"{file_stem}.pdf"
     html_path.write_text(doc_html, encoding="utf-8")
 
-    pdf_url: str | None = None
-    browser = _find_headless_browser()
-    if browser:
-        try:
-            subprocess.run(
-                [
-                    browser,
-                    "--headless=new",
-                    "--disable-gpu",
-                    "--no-pdf-header-footer",
-                    f"--print-to-pdf={pdf_path}",
-                    html_path.resolve().as_uri(),
-                ],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=20,
-            )
-            if pdf_path.exists() and pdf_path.stat().st_size > 0:
-                pdf_url = f"/media/pdfs/{file_stem}.pdf"
-        except Exception:
-            pdf_url = None
+    ok, engine_note = render_html_to_pdf_with_fallback(html_path, pdf_path)
+    pdf_url = f"/media/pdfs/{file_stem}.pdf" if ok else None
+    return pdf_url, f"/media/pdfs/{file_stem}.html", engine_note
 
-    return pdf_url, f"/media/pdfs/{file_stem}.html"
+
+def generate_bilingual_form(
+    *,
+    language_code: str,
+    extracted: ExtractedDocFields,
+    eligibility: EligibilityAssessment,
+    loan_amount_inr: float,
+    annual_turnover_inr: float,
+) -> tuple[str | None, str]:
+    """Backward-compatible wrapper returning (pdf_url_or_none, html_preview_url)."""
+    pdf_url, html_url, _note = generate_bilingual_form_detailed(
+        language_code=language_code,
+        extracted=extracted,
+        eligibility=eligibility,
+        loan_amount_inr=loan_amount_inr,
+        annual_turnover_inr=annual_turnover_inr,
+    )
+    return pdf_url, html_url

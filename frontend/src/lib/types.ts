@@ -58,6 +58,8 @@ export interface ExtractedDocFields {
   business_activity: string;
   pii_redacted: boolean;
   masked_tokens_count: number;
+  redaction_method?: "ocr_boxes" | "fallback_band" | "none";
+  redaction_boxes_count?: number;
 }
 
 export interface EligibilityAssessment {
@@ -66,8 +68,12 @@ export interface EligibilityAssessment {
   mudra_category: string;
   mudra_limit_label: string;
   mudra_collateral_required: boolean;
+  supply_type?: "goods" | "services";
   gst_status: string;
   gst_threshold_label: string;
+  fssai_note?: string | null;
+  document_checklist?: string[];
+  bank_steps?: string[];
   recommended_next_steps: string[];
   citations: string[];
 }
@@ -80,6 +86,7 @@ export interface Flow2DocResponse {
   eligibility: EligibilityAssessment;
   redacted_preview_url: string | null;
   pdf_url: string | null;
+  pdf_engine_note?: string | null;
   html_preview_url: string;
   reply_vernacular: string;
   reply_english: string;
@@ -104,6 +111,7 @@ export interface CatalogProduct {
   unit_label: string;
   description_vernacular: string;
   whatsapp_share_text: string;
+  image_url?: string | null;
 }
 
 export interface LedgerSummary {
@@ -111,6 +119,24 @@ export interface LedgerSummary {
   total_expenses_inr: number;
   net_cashflow_inr: number;
   total_items_count: number;
+}
+
+export interface LedgerMutationResponse {
+  entry?: LedgerEntry | null;
+  deleted_id?: number | null;
+  summary: LedgerSummary;
+}
+
+export type DraftType = "customer_followup" | "supplier_negotiation" | "payment_reminder";
+
+export interface MessageDraftResponse {
+  mode: "gemini_live" | "demo_fallback";
+  fallback_reason: string | null;
+  language: string;
+  draft_type: DraftType;
+  draft_vernacular: string;
+  draft_english: string;
+  audio_url: string | null;
 }
 
 export interface Flow3KhataResponse {

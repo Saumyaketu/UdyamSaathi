@@ -86,6 +86,7 @@ class Settings:
     AUDIO_DIR: Path = STORAGE_DIR / "audio"
     PDF_DIR: Path = STORAGE_DIR / "pdfs"
     REDACTED_DIR: Path = STORAGE_DIR / "redacted"
+    CATALOG_DIR: Path = STORAGE_DIR / "catalog"
     CORS_ORIGINS: list[str] = [
         origin.strip()
         for origin in os.getenv(
@@ -106,6 +107,7 @@ class Settings:
             self.AUDIO_DIR,
             self.PDF_DIR,
             self.REDACTED_DIR,
+            self.CATALOG_DIR,
         ):
             path.mkdir(parents=True, exist_ok=True)
 

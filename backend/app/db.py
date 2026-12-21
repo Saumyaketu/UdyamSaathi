@@ -59,10 +59,18 @@ def init_db() -> None:
                 unit_label TEXT NOT NULL,
                 description_vernacular TEXT NOT NULL,
                 whatsapp_share_text TEXT NOT NULL,
+                image_url TEXT,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             );
             """
         )
+        # Lightweight migration for existing v0.1 DBs missing image_url
+        cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(catalog_products)").fetchall()
+        }
+        if "image_url" not in cols:
+            conn.execute("ALTER TABLE catalog_products ADD COLUMN image_url TEXT")
 
 
 def save_unit_economics_snapshot(
@@ -132,8 +140,8 @@ def add_catalog_products(products: list[CatalogProductOut]) -> list[CatalogProdu
                 """
                 INSERT INTO catalog_products (
                     title_vernacular, title_english, price_inr,
-                    unit_label, description_vernacular, whatsapp_share_text
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    unit_label, description_vernacular, whatsapp_share_text, image_url
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     prod.title_vernacular,
@@ -142,10 +150,49 @@ def add_catalog_products(products: list[CatalogProductOut]) -> list[CatalogProdu
                     prod.unit_label,
                     prod.description_vernacular,
                     prod.whatsapp_share_text,
+                    prod.image_url,
                 ),
             )
             saved.append(prod.model_copy(update={"id": cur.lastrowid}))
     return saved
+
+
+def update_catalog_product_image(product_id: int, image_url: str) -> CatalogProductOut | None:
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE catalog_products SET image_url = ? WHERE id = ?",
+            (image_url, product_id),
+        )
+        row = conn.execute(
+            """
+            SELECT id, title_vernacular, title_english, price_inr, unit_label,
+                   description_vernacular, whatsapp_share_text, image_url
+            FROM catalog_products
+            WHERE id = ?
+            """,
+            (product_id,),
+        ).fetchone()
+    return CatalogProductOut(**dict(row)) if row else None
+
+
+def _compute_ledger_summary(conn: sqlite3.Connection) -> LedgerSummary:
+    agg = conn.execute(
+        """
+        SELECT
+            COALESCE(SUM(CASE WHEN category = 'sale' THEN amount_inr ELSE 0 END), 0) AS total_sales,
+            COALESCE(SUM(CASE WHEN category = 'expense' THEN amount_inr ELSE 0 END), 0) AS total_expenses,
+            COUNT(*) AS cnt
+        FROM ledger_entries
+        """
+    ).fetchone()
+    sales = float(agg["total_sales"])
+    expenses = float(agg["total_expenses"])
+    return LedgerSummary(
+        total_sales_inr=round(sales, 2),
+        total_expenses_inr=round(expenses, 2),
+        net_cashflow_inr=round(sales - expenses, 2),
+        total_items_count=int(agg["cnt"]),
+    )
 
 
 def get_ledger_entries(limit: int = 50) -> tuple[list[LedgerEntryOut], LedgerSummary]:
@@ -159,27 +206,58 @@ def get_ledger_entries(limit: int = 50) -> tuple[list[LedgerEntryOut], LedgerSum
             """,
             (limit,),
         ).fetchall()
-
-        agg = conn.execute(
-            """
-            SELECT
-                COALESCE(SUM(CASE WHEN category = 'sale' THEN amount_inr ELSE 0 END), 0) AS total_sales,
-                COALESCE(SUM(CASE WHEN category = 'expense' THEN amount_inr ELSE 0 END), 0) AS total_expenses,
-                COUNT(*) AS cnt
-            FROM ledger_entries
-            """
-        ).fetchone()
+        summary = _compute_ledger_summary(conn)
 
     entries = [LedgerEntryOut(**dict(row)) for row in rows]
-    sales = float(agg["total_sales"])
-    expenses = float(agg["total_expenses"])
-    summary = LedgerSummary(
-        total_sales_inr=round(sales, 2),
-        total_expenses_inr=round(expenses, 2),
-        net_cashflow_inr=round(sales - expenses, 2),
-        total_items_count=int(agg["cnt"]),
-    )
     return entries, summary
+
+
+def get_all_ledger_entries() -> list[LedgerEntryOut]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, item_name, category, quantity, unit, amount_inr, entry_date, created_at
+            FROM ledger_entries
+            ORDER BY entry_date DESC, id DESC
+            """
+        ).fetchall()
+    return [LedgerEntryOut(**dict(row)) for row in rows]
+
+
+def update_ledger_entry(
+    entry_id: int, updates: dict[str, object]
+) -> tuple[LedgerEntryOut | None, LedgerSummary]:
+    allowed_fields = {"item_name", "category", "quantity", "unit", "amount_inr", "entry_date"}
+    filtered = {k: v for k, v in updates.items() if k in allowed_fields and v is not None}
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT id FROM ledger_entries WHERE id = ?", (entry_id,)
+        ).fetchone()
+        if not existing:
+            return None, _compute_ledger_summary(conn)
+        if filtered:
+            set_clause = ", ".join(f"{col} = ?" for col in filtered)
+            conn.execute(
+                f"UPDATE ledger_entries SET {set_clause} WHERE id = ?",
+                (*filtered.values(), entry_id),
+            )
+        row = conn.execute(
+            """
+            SELECT id, item_name, category, quantity, unit, amount_inr, entry_date, created_at
+            FROM ledger_entries
+            WHERE id = ?
+            """,
+            (entry_id,),
+        ).fetchone()
+        summary = _compute_ledger_summary(conn)
+    return (LedgerEntryOut(**dict(row)) if row else None), summary
+
+
+def delete_ledger_entry(entry_id: int) -> tuple[bool, LedgerSummary]:
+    with get_connection() as conn:
+        cur = conn.execute("DELETE FROM ledger_entries WHERE id = ?", (entry_id,))
+        summary = _compute_ledger_summary(conn)
+    return cur.rowcount > 0, summary
 
 
 def get_catalog_products(limit: int = 20) -> list[CatalogProductOut]:
@@ -187,7 +265,7 @@ def get_catalog_products(limit: int = 20) -> list[CatalogProductOut]:
         rows = conn.execute(
             """
             SELECT id, title_vernacular, title_english, price_inr, unit_label,
-                   description_vernacular, whatsapp_share_text
+                   description_vernacular, whatsapp_share_text, image_url
             FROM catalog_products
             ORDER BY id DESC
             LIMIT ?
@@ -202,3 +280,9 @@ def clear_ledger_and_catalog() -> None:
     with get_connection() as conn:
         conn.execute("DELETE FROM ledger_entries")
         conn.execute("DELETE FROM catalog_products")
+
+
+def clear_unit_economics_snapshots() -> None:
+    """Utility to remove test snapshots."""
+    with get_connection() as conn:
+        conn.execute("DELETE FROM unit_economics_snapshots")

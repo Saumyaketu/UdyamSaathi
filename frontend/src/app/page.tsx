@@ -17,13 +17,16 @@ import {
 } from "lucide-react";
 import WorkspacePanel from "@/components/WorkspacePanel";
 import {
+  deleteLedgerEntry,
   fetchHealth,
   fetchLedgerState,
   mediaUrl,
+  regenerateCatalogCard,
   resetLedgerState,
   submitFlow1Voice,
   submitFlow2Doc,
   submitFlow3Khata,
+  updateLedgerEntry,
 } from "@/lib/api";
 import type {
   ActiveFlow,
@@ -34,6 +37,7 @@ import type {
   LanguageOption,
   LedgerEntry,
   LedgerSummary,
+  UnitEconomicsResult,
 } from "@/lib/types";
 
 interface ChatMessage {
@@ -67,6 +71,21 @@ const INITIAL_SUMMARY: LedgerSummary = {
   net_cashflow_inr: 0,
   total_items_count: 0,
 };
+
+function pickSupportedAudioMime(): string {
+  if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported) {
+    return "";
+  }
+  const candidates = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/mp4;codecs=mp4a.40.2",
+    "audio/mp4",
+    "audio/ogg;codecs=opus",
+    "audio/ogg",
+  ];
+  return candidates.find((mime) => MediaRecorder.isTypeSupported(mime)) || "";
+}
 
 function nowTime(): string {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -104,9 +123,12 @@ export default function HomePage() {
   const [annualTurnover, setAnnualTurnover] = useState<number>(600000);
   const [loanAmount, setLoanAmount] = useState<number>(50000);
   const [stateName, setStateName] = useState<string>("Rajasthan");
+  const [supplyType, setSupplyType] = useState<"goods" | "services">("goods");
+  const [idConsentChecked, setIdConsentChecked] = useState<boolean>(false);
 
   // Workspace state
   const [flow1Data, setFlow1Data] = useState<Flow1VoiceResponse | null>(null);
+  const [flow1Baseline, setFlow1Baseline] = useState<UnitEconomicsResult | null>(null);
   const [flow2Data, setFlow2Data] = useState<Flow2DocResponse | null>(null);
   const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([]);
   const [ledgerSummary, setLedgerSummary] = useState<LedgerSummary>(INITIAL_SUMMARY);
@@ -116,6 +138,8 @@ export default function HomePage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const createdObjectUrlsRef = useRef<Set<string>>(new Set());
+  const sentObjectUrlsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     fetchHealth()
@@ -144,18 +168,38 @@ export default function HomePage() {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isLoading]);
 
-  const clearAttachment = () => {
-    if (filePreview) URL.revokeObjectURL(filePreview);
+  useEffect(() => {
+    const urls = createdObjectUrlsRef.current;
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
+
+  const clearAttachment = (revokeIfUnused = true) => {
+    if (
+      revokeIfUnused &&
+      filePreview &&
+      !sentObjectUrlsRef.current.has(filePreview)
+    ) {
+      URL.revokeObjectURL(filePreview);
+      createdObjectUrlsRef.current.delete(filePreview);
+    }
     setSelectedFile(null);
     setFilePreview(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    clearAttachment();
+    clearAttachment(true);
+    const previewUrl = URL.createObjectURL(file);
+    createdObjectUrlsRef.current.add(previewUrl);
     setSelectedFile(file);
-    setFilePreview(URL.createObjectURL(file));
+    setFilePreview(previewUrl);
     if (activeFlow === "flow1") {
       setActiveFlow("flow3");
     }
@@ -170,14 +214,18 @@ export default function HomePage() {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const preferredMime = pickSupportedAudioMime();
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
       audioChunksRef.current = [];
 
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
       };
       recorder.onstop = () => {
-        const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+        const finalMime = recorder.mimeType || preferredMime || "audio/webm";
+        const blob = new Blob(audioChunksRef.current, { type: finalMime });
         setRecordedAudio(blob);
         setActiveFlow("flow1");
         stream.getTracks().forEach((t) => t.stop());
@@ -257,6 +305,7 @@ export default function HomePage() {
       });
       if (res.unit_economics) {
         setFlow1Data(res);
+        setFlow1Baseline(res.unit_economics);
         setWorkspaceTab("flow1");
       }
       setMessages((prev) => [
@@ -283,13 +332,25 @@ export default function HomePage() {
 
   const runFlow2 = async (isSamplePreset = false) => {
     setErrorBanner(null);
-    const labelText = selectedFile
-      ? `🪪 Uploaded ID/Note: ${selectedFile.name} (Turnover ₹${annualTurnover.toLocaleString("en-IN")}, Loan ₹${loanAmount.toLocaleString("en-IN")})`
-      : `🪪 Check Udyam & PM Mudra eligibility (Sample Mock ID, ${stateName}, Loan ₹${loanAmount.toLocaleString("en-IN")})`;
-
-    appendUserMessage(labelText, "flow2", isSamplePreset ? null : filePreview);
     const fileToSend = isSamplePreset ? null : selectedFile;
-    if (!isSamplePreset) clearAttachment();
+    if (fileToSend && !idConsentChecked) {
+      setErrorBanner(
+        "Please check the privacy consent box before uploading an ID image (use a synthetic mock ID for demos)."
+      );
+      return;
+    }
+
+    const previewToKeep = isSamplePreset ? null : filePreview;
+    if (previewToKeep) {
+      sentObjectUrlsRef.current.add(previewToKeep);
+    }
+
+    const labelText = fileToSend
+      ? `🪪 Uploaded ID/Note: ${fileToSend.name} (${supplyType === "services" ? "Services" : "Goods"}, Turnover ₹${annualTurnover.toLocaleString("en-IN")}, Loan ₹${loanAmount.toLocaleString("en-IN")})`
+      : `🪪 Check Udyam & PM Mudra eligibility (Sample Mock ID, ${supplyType === "services" ? "Services" : "Goods"}, ${stateName}, Loan ₹${loanAmount.toLocaleString("en-IN")})`;
+
+    appendUserMessage(labelText, "flow2", previewToKeep);
+    if (!isSamplePreset) clearAttachment(false);
     setIsLoading(true);
 
     try {
@@ -298,6 +359,7 @@ export default function HomePage() {
         annualTurnoverInr: annualTurnover,
         loanAmountInr: loanAmount,
         state: stateName,
+        supplyType,
         businessName: flow1Data?.unit_economics?.business_type || "Homemade Pickles & Masala",
         notes: inputText.trim() || undefined,
         documentFile: fileToSend,
@@ -333,14 +395,19 @@ export default function HomePage() {
       ? "14 mango pickle jars sold ₹1960, mustard oil & spices ₹760, 40 glass jars stock"
       : inputText.trim();
 
-    const labelText = selectedFile
-      ? `📒 Snapped Khata / Product Photo: ${selectedFile.name}${noteText ? ` — ${noteText}` : ""}`
+    const fileToSend = isSamplePreset ? null : selectedFile;
+    const previewToKeep = isSamplePreset ? null : filePreview;
+    if (previewToKeep) {
+      sentObjectUrlsRef.current.add(previewToKeep);
+    }
+
+    const labelText = fileToSend
+      ? `📒 Snapped Khata / Product Photo: ${fileToSend.name}${noteText ? ` — ${noteText}` : ""}`
       : `📒 Update Khata & Catalog: ${noteText || "Sample handwritten khata"}`;
 
-    appendUserMessage(labelText, "flow3", isSamplePreset ? null : filePreview);
-    const fileToSend = isSamplePreset ? null : selectedFile;
+    appendUserMessage(labelText, "flow3", previewToKeep);
     if (!isSamplePreset) {
-      clearAttachment();
+      clearAttachment(false);
       setInputText("");
     }
     setIsLoading(true);
@@ -394,8 +461,50 @@ export default function HomePage() {
     setCatalogProducts([]);
   };
 
+  const handleUpdateUnitEconomics = (updated: UnitEconomicsResult) => {
+    setFlow1Data((prev) => (prev ? { ...prev, unit_economics: updated } : prev));
+  };
+
+  const handleEditLedgerEntry = async (
+    entryId: number,
+    updates: Partial<Pick<LedgerEntry, "item_name" | "category" | "quantity" | "unit" | "amount_inr">>
+  ) => {
+    try {
+      const res = await updateLedgerEntry(entryId, updates);
+      if (res.entry) {
+        setLedgerEntries((prev) =>
+          prev.map((row) => (row.id === entryId ? (res.entry as LedgerEntry) : row))
+        );
+      }
+      setLedgerSummary(res.summary);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to update row");
+    }
+  };
+
+  const handleDeleteLedgerEntry = async (entryId: number) => {
+    try {
+      const res = await deleteLedgerEntry(entryId);
+      setLedgerEntries((prev) => prev.filter((row) => row.id !== entryId));
+      setLedgerSummary(res.summary);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to delete row");
+    }
+  };
+
+  const handleRegenerateCatalogCard = async (productId: number) => {
+    try {
+      const res = await regenerateCatalogCard(productId, language);
+      setCatalogProducts((prev) =>
+        prev.map((p) => (p.id === productId ? { ...p, image_url: res.image_url } : p))
+      );
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to generate card PNG");
+    }
+  };
+
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100">
+    <div className="min-h-[100dvh] flex flex-col bg-slate-100">
       {/* Top Navbar */}
       <header className="bg-white border-b border-slate-200 px-4 py-2.5 sticky top-0 z-20">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 flex-wrap">
@@ -495,7 +604,7 @@ export default function HomePage() {
       <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 grid lg:grid-cols-12 gap-4 items-stretch">
         {/* Left: WhatsApp-Style Mobile Simulator */}
         <section
-          className={`lg:col-span-5 flex flex-col h-[calc(100vh-110px)] min-h-[560px] bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden ${
+          className={`lg:col-span-5 flex flex-col h-[72dvh] min-h-[480px] lg:h-[calc(100dvh-100px)] bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden ${
             mobileView === "workspace" ? "hidden lg:flex" : "flex"
           }`}
         >
@@ -706,33 +815,77 @@ export default function HomePage() {
             </div>
 
             {activeFlow === "flow2" && (
-              <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                <label className="flex flex-col text-slate-500">
-                  <span>Turnover (₹/yr)</span>
+              <div className="space-y-2 text-[11px]">
+                {/* Goods vs Services GST Toggle */}
+                <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5">
+                  <span className="font-semibold text-slate-600">Business Type (GST):</span>
+                  <div className="inline-flex rounded-md bg-white border border-slate-200 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setSupplyType("goods")}
+                      className={`px-2 py-0.5 rounded font-bold transition ${
+                        supplyType === "goods"
+                          ? "bg-emerald-700 text-white"
+                          : "text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      Goods (₹40L)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSupplyType("services")}
+                      className={`px-2 py-0.5 rounded font-bold transition ${
+                        supplyType === "services"
+                          ? "bg-emerald-700 text-white"
+                          : "text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      Services (₹20L)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  <label className="flex flex-col text-slate-500">
+                    <span>Turnover (₹/yr)</span>
+                    <input
+                      type="number"
+                      value={annualTurnover}
+                      onChange={(e) => setAnnualTurnover(Number(e.target.value) || 0)}
+                      className="border border-slate-200 rounded-md px-2 py-1 text-slate-800 font-semibold min-w-0"
+                    />
+                  </label>
+                  <label className="flex flex-col text-slate-500">
+                    <span>Mudra Loan (₹)</span>
+                    <input
+                      type="number"
+                      value={loanAmount}
+                      onChange={(e) => setLoanAmount(Number(e.target.value) || 0)}
+                      className="border border-slate-200 rounded-md px-2 py-1 text-slate-800 font-semibold min-w-0"
+                    />
+                  </label>
+                  <label className="flex flex-col text-slate-500">
+                    <span>State</span>
+                    <input
+                      type="text"
+                      value={stateName}
+                      onChange={(e) => setStateName(e.target.value)}
+                      className="border border-slate-200 rounded-md px-2 py-1 text-slate-800 font-semibold min-w-0"
+                    />
+                  </label>
+                </div>
+
+                <label className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 text-[10.5px] text-amber-900 cursor-pointer">
                   <input
-                    type="number"
-                    value={annualTurnover}
-                    onChange={(e) => setAnnualTurnover(Number(e.target.value) || 0)}
-                    className="border border-slate-200 rounded-md px-2 py-1 text-slate-800 font-semibold"
+                    type="checkbox"
+                    checked={idConsentChecked}
+                    onChange={(e) => setIdConsentChecked(e.target.checked)}
+                    className="mt-0.5 accent-emerald-700"
                   />
-                </label>
-                <label className="flex flex-col text-slate-500">
-                  <span>Mudra Loan (₹)</span>
-                  <input
-                    type="number"
-                    value={loanAmount}
-                    onChange={(e) => setLoanAmount(Number(e.target.value) || 0)}
-                    className="border border-slate-200 rounded-md px-2 py-1 text-slate-800 font-semibold"
-                  />
-                </label>
-                <label className="flex flex-col text-slate-500">
-                  <span>State</span>
-                  <input
-                    type="text"
-                    value={stateName}
-                    onChange={(e) => setStateName(e.target.value)}
-                    className="border border-slate-200 rounded-md px-2 py-1 text-slate-800 font-semibold"
-                  />
+                  <span>
+                    I consent to in-memory OCR &amp; automatic PII masking before display/PDF.
+                    Raw ID images are <strong>never stored</strong> (use synthetic mock IDs for demos).
+                  </span>
                 </label>
               </div>
             )}
@@ -823,19 +976,25 @@ export default function HomePage() {
 
         {/* Right: Live Founder Workspace */}
         <section
-          className={`lg:col-span-7 h-[calc(100vh-110px)] min-h-[560px] ${
+          className={`lg:col-span-7 min-h-[520px] lg:h-[calc(100dvh-100px)] ${
             mobileView === "chat" ? "hidden lg:block" : "block"
           }`}
         >
           <WorkspacePanel
             activeTab={workspaceTab}
             onSelectTab={setWorkspaceTab}
+            language={language}
             flow1Data={flow1Data}
+            flow1Baseline={flow1Baseline}
+            onUpdateUnitEconomics={handleUpdateUnitEconomics}
             flow2Data={flow2Data}
             ledgerEntries={ledgerEntries}
             ledgerSummary={ledgerSummary}
             catalogProducts={catalogProducts}
             onResetLedger={handleResetLedger}
+            onEditLedgerEntry={handleEditLedgerEntry}
+            onDeleteLedgerEntry={handleDeleteLedgerEntry}
+            onRegenerateCatalogCard={handleRegenerateCatalogCard}
           />
         </section>
       </main>

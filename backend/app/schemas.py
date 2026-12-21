@@ -52,6 +52,8 @@ class ExtractedDocFields(BaseModel):
     business_activity: str
     pii_redacted: bool = True
     masked_tokens_count: int = 0
+    redaction_method: Literal["ocr_boxes", "fallback_band", "none"] = "none"
+    redaction_boxes_count: int = 0
 
 
 class EligibilityAssessment(BaseModel):
@@ -60,8 +62,12 @@ class EligibilityAssessment(BaseModel):
     mudra_category: str
     mudra_limit_label: str
     mudra_collateral_required: bool = False
+    supply_type: Literal["goods", "services"] = "goods"
     gst_status: str
     gst_threshold_label: str
+    fssai_note: Optional[str] = None
+    document_checklist: list[str] = Field(default_factory=list)
+    bank_steps: list[str] = Field(default_factory=list)
     recommended_next_steps: list[str] = Field(default_factory=list)
     citations: list[str] = Field(default_factory=list)
 
@@ -74,6 +80,7 @@ class Flow2DocResponse(BaseModel):
     eligibility: EligibilityAssessment
     redacted_preview_url: Optional[str] = None
     pdf_url: Optional[str] = None
+    pdf_engine_note: Optional[str] = None
     html_preview_url: str
     reply_vernacular: str
     reply_english: str
@@ -91,6 +98,15 @@ class LedgerEntryOut(BaseModel):
     created_at: Optional[str] = None
 
 
+class LedgerEntryUpdate(BaseModel):
+    item_name: Optional[str] = None
+    category: Optional[Literal["sale", "expense", "inventory"]] = None
+    quantity: Optional[float] = Field(default=None, ge=0)
+    unit: Optional[str] = None
+    amount_inr: Optional[float] = Field(default=None, ge=0)
+    entry_date: Optional[str] = None
+
+
 class CatalogProductOut(BaseModel):
     id: Optional[int] = None
     title_vernacular: str
@@ -99,6 +115,7 @@ class CatalogProductOut(BaseModel):
     unit_label: str
     description_vernacular: str
     whatsapp_share_text: str
+    image_url: Optional[str] = None
 
 
 class LedgerSummary(BaseModel):
@@ -106,6 +123,22 @@ class LedgerSummary(BaseModel):
     total_expenses_inr: float
     net_cashflow_inr: float
     total_items_count: int
+
+
+class LedgerMutationResponse(BaseModel):
+    entry: Optional[LedgerEntryOut] = None
+    deleted_id: Optional[int] = None
+    summary: LedgerSummary
+
+
+class MessageDraftResponse(BaseModel):
+    mode: Literal["gemini_live", "demo_fallback"]
+    fallback_reason: Optional[str] = None
+    language: str
+    draft_type: Literal["customer_followup", "supplier_negotiation", "payment_reminder"]
+    draft_vernacular: str
+    draft_english: str
+    audio_url: Optional[str] = None
 
 
 class Flow3KhataResponse(BaseModel):

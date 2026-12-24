@@ -6,6 +6,7 @@ import csv
 import io
 import json
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -43,15 +44,32 @@ from app.services.gemini_service import (
     run_flow3_khata_catalog,
     run_flow3_message_draft,
 )
+from app.services.guardrails import (
+    cleanup_ephemeral_redacted_files,
+    preset_cache,
+    validate_audio_upload,
+    validate_image_upload,
+    validate_text_length,
+)
 from app.services.knowledge_base import evaluate_eligibility, load_schemes
 from app.services.pdf_service import generate_bilingual_form_detailed
 from app.services.pii_guard import create_redacted_preview_detailed
 from app.services.tts_service import synthesize_speech
 
 
+def _media_url_exists(url: str | None) -> bool:
+    if not url:
+        return True
+    if not url.startswith("/media/"):
+        return True
+    rel = url[len("/media/"):]
+    return (settings.STORAGE_DIR / rel).exists()
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings.ensure_directories()
+    cleanup_ephemeral_redacted_files(settings.REDACTED_DIR)
     init_db()
     yield
 
@@ -82,11 +100,28 @@ def health() -> dict:
         "live_gemini_enabled": settings.use_live_gemini,
         "gemini_model": settings.GEMINI_MODEL,
         "tts_provider": "edge-tts (free neural voices)",
+        "limits": {
+            "max_image_upload_mb": settings.MAX_IMAGE_UPLOAD_MB,
+            "max_audio_upload_mb": settings.MAX_AUDIO_UPLOAD_MB,
+            "max_audio_duration_seconds": settings.MAX_AUDIO_DURATION_SECONDS,
+            "max_text_input_chars": settings.MAX_TEXT_INPUT_CHARS,
+        },
         "supported_languages": [
             {"code": cfg.code, "name": cfg.name, "native_name": cfg.native_name}
             for cfg in SUPPORTED_LANGUAGES.values()
         ],
     }
+
+
+@app.delete("/api/privacy/redacted")
+def purge_redacted_previews() -> dict:
+    removed = 0
+    if settings.REDACTED_DIR.exists():
+        for entry in settings.REDACTED_DIR.iterdir():
+            if entry.is_file() and not entry.name.startswith("."):
+                entry.unlink(missing_ok=True)
+                removed += 1
+    return {"status": "purged", "removed_files": removed}
 
 
 @app.get("/api/schemes")
@@ -166,16 +201,28 @@ async def flow1_voice_onboard(
     language: str = Form("hi"),
     text: Optional[str] = Form(None),
     audio: Optional[UploadFile] = File(None),
+    audio_duration_sec: Optional[float] = Form(None),
     history: Optional[str] = Form(None),
     current_context: Optional[str] = Form(None),
 ) -> Flow1VoiceResponse:
+    cleaned_text = validate_text_length(text, field_name="business idea text")
     audio_bytes: bytes | None = None
     audio_mime = "audio/webm"
     if audio is not None:
-        audio_bytes = await audio.read()
-        audio_mime = audio.content_type or "audio/webm"
+        raw_audio = await audio.read()
+        if raw_audio:
+            audio_bytes, audio_mime = validate_audio_upload(
+                raw_audio,
+                content_type=audio.content_type,
+                duration_sec=audio_duration_sec,
+            )
+        elif not cleaned_text:
+            raise HTTPException(
+                status_code=400,
+                detail="Uploaded voice recording is empty. Please record again or type your idea.",
+            )
 
-    if not (text and text.strip()) and not audio_bytes:
+    if not cleaned_text and not audio_bytes:
         raise HTTPException(
             status_code=400,
             detail="Please provide a voice recording or a text description of your business idea.",
@@ -199,9 +246,24 @@ async def flow1_voice_onboard(
         except (ValueError, TypeError):
             parsed_context = None
 
+    is_cacheable = bool(cleaned_text and not audio_bytes and not parsed_history and not parsed_context)
+    cache_key = (
+        preset_cache.build_key(
+            "flow1",
+            {"language": language.strip().lower(), "text": cleaned_text},
+        )
+        if is_cacheable
+        else None
+    )
+    if cache_key:
+        cached_payload = preset_cache.get(cache_key)
+        if cached_payload and _media_url_exists(cached_payload.get("audio_url")):
+            cached_payload["cached"] = True
+            return Flow1VoiceResponse(**cached_payload)
+
     result = run_flow1_voice_onboard(
         language_code=language,
-        text=text.strip() if text else None,
+        text=cleaned_text,
         audio_bytes=audio_bytes if audio_bytes else None,
         audio_mime=audio_mime,
         history=parsed_history,
@@ -224,7 +286,7 @@ async def flow1_voice_onboard(
     audio_url = await synthesize_speech(result["reply_vernacular"], language)
     schemes_meta = load_schemes()["metadata"]["sources"]
 
-    return Flow1VoiceResponse(
+    response = Flow1VoiceResponse(
         mode=result["mode"],
         fallback_reason=result["fallback_reason"],
         intent=result.get("intent", "idea_analysis"),
@@ -236,7 +298,14 @@ async def flow1_voice_onboard(
         audio_url=audio_url,
         unit_economics=unit_econ,
         citations=schemes_meta,
+        cached=False,
     )
+    should_cache = is_cacheable and (
+        response.mode == "gemini_live" or not settings.use_live_gemini
+    )
+    if cache_key and should_cache:
+        preset_cache.set(cache_key, response.model_dump())
+    return response
 
 
 @app.post("/api/flow2/doc-to-form", response_model=Flow2DocResponse)
@@ -250,21 +319,53 @@ async def flow2_doc_to_form(
     notes: Optional[str] = Form(None),
     document: Optional[UploadFile] = File(None),
 ) -> Flow2DocResponse:
+    cleaned_notes = validate_text_length(notes, field_name="notes")
+    cleaned_biz = validate_text_length(business_name, field_name="business name")
     image_bytes: bytes | None = None
     image_mime = "image/jpeg"
     if document is not None:
-        image_bytes = await document.read()
-        image_mime = document.content_type or "image/jpeg"
+        raw_doc = await document.read()
+        if raw_doc:
+            image_bytes, image_mime = validate_image_upload(raw_doc, document.content_type)
+        elif document.filename:
+            raise HTTPException(status_code=400, detail="Uploaded document image is empty.")
 
     norm_supply = "services" if supply_type.strip().lower() == "services" else "goods"
+    is_cacheable = not image_bytes
+    cache_key = (
+        preset_cache.build_key(
+            "flow2",
+            {
+                "language": language.strip().lower(),
+                "annual_turnover_inr": annual_turnover_inr,
+                "loan_amount_inr": loan_amount_inr,
+                "state": state.strip().lower(),
+                "supply_type": norm_supply,
+                "business_name": cleaned_biz or "",
+                "notes": cleaned_notes or "",
+            },
+        )
+        if is_cacheable
+        else None
+    )
+    if cache_key:
+        cached_payload = preset_cache.get(cache_key)
+        if (
+            cached_payload
+            and _media_url_exists(cached_payload.get("audio_url"))
+            and _media_url_exists(cached_payload.get("html_preview_url"))
+            and _media_url_exists(cached_payload.get("pdf_url"))
+        ):
+            cached_payload["cached"] = True
+            return Flow2DocResponse(**cached_payload)
 
     # Extract in-memory and mask PII immediately; raw upload is never written to disk
     extracted_res = run_flow2_doc_extract(
         language_code=language,
         image_bytes=image_bytes if image_bytes else None,
         image_mime=image_mime,
-        notes=notes,
-        business_name=business_name,
+        notes=cleaned_notes,
+        business_name=cleaned_biz,
         state=state,
     )
     extracted = extracted_res["extracted"]
@@ -301,7 +402,7 @@ async def flow2_doc_to_form(
 
     audio_url = await synthesize_speech(extracted_res["reply_vernacular"], language)
 
-    return Flow2DocResponse(
+    response = Flow2DocResponse(
         mode=extracted_res["mode"],
         fallback_reason=extracted_res["fallback_reason"],
         language=language,
@@ -314,7 +415,11 @@ async def flow2_doc_to_form(
         reply_vernacular=extracted_res["reply_vernacular"],
         reply_english=extracted_res["reply_english"],
         audio_url=audio_url,
+        cached=False,
     )
+    if cache_key and (response.mode == "gemini_live" or not settings.use_live_gemini or not image_bytes):
+        preset_cache.set(cache_key, response.model_dump())
+    return response
 
 
 @app.post("/api/flow3/khata-catalog", response_model=Flow3KhataResponse)
@@ -323,17 +428,61 @@ async def flow3_khata_catalog(
     notes: Optional[str] = Form(None),
     image: Optional[UploadFile] = File(None),
 ) -> Flow3KhataResponse:
+    cleaned_notes = validate_text_length(notes, field_name="khata notes")
     image_bytes: bytes | None = None
     image_mime = "image/jpeg"
     if image is not None:
-        image_bytes = await image.read()
-        image_mime = image.content_type or "image/jpeg"
+        raw_img = await image.read()
+        if raw_img:
+            image_bytes, image_mime = validate_image_upload(raw_img, image.content_type)
+        elif image.filename:
+            raise HTTPException(status_code=400, detail="Uploaded khata image is empty.")
+
+    is_cacheable = not image_bytes
+    cache_key = (
+        preset_cache.build_key(
+            "flow3",
+            {"language": language.strip().lower(), "notes": cleaned_notes or ""},
+        )
+        if is_cacheable
+        else None
+    )
+    cached_bundle = preset_cache.get(cache_key) if cache_key else None
+
+    if cached_bundle and _media_url_exists(cached_bundle.get("audio_url")):
+        from app.schemas import CatalogProductOut, LedgerEntryOut
+
+        entries_to_save = [LedgerEntryOut(**e) for e in cached_bundle["entries"]]
+        products_to_save = []
+        for p in cached_bundle["products"]:
+            prod = CatalogProductOut(**p)
+            if not _media_url_exists(prod.image_url):
+                prod = prod.model_copy(
+                    update={"image_url": generate_catalog_card_png(prod, language_code=language)}
+                )
+            products_to_save.append(prod)
+
+        saved_entries = add_ledger_entries(entries_to_save)
+        saved_products = add_catalog_products(products_to_save)
+        _, summary = get_ledger_entries()
+        return Flow3KhataResponse(
+            mode=cached_bundle["mode"],
+            fallback_reason=cached_bundle["fallback_reason"],
+            language=language,
+            extracted_entries=saved_entries,
+            catalog_products=saved_products,
+            ledger_summary=summary,
+            reply_vernacular=cached_bundle["reply_vernacular"],
+            reply_english=cached_bundle["reply_english"],
+            audio_url=cached_bundle["audio_url"],
+            cached=True,
+        )
 
     res = run_flow3_khata_catalog(
         language_code=language,
         image_bytes=image_bytes if image_bytes else None,
         image_mime=image_mime,
-        notes=notes,
+        notes=cleaned_notes,
     )
 
     enriched_products = []
@@ -346,6 +495,20 @@ async def flow3_khata_catalog(
     _, summary = get_ledger_entries()
     audio_url = await synthesize_speech(res["reply_vernacular"], language)
 
+    if cache_key and (res["mode"] == "gemini_live" or not settings.use_live_gemini):
+        preset_cache.set(
+            cache_key,
+            {
+                "mode": res["mode"],
+                "fallback_reason": res["fallback_reason"],
+                "entries": [e.model_dump(exclude={"id", "created_at"}) for e in res["entries"]],
+                "products": [p.model_dump(exclude={"id"}) for p in enriched_products],
+                "reply_vernacular": res["reply_vernacular"],
+                "reply_english": res["reply_english"],
+                "audio_url": audio_url,
+            },
+        )
+
     return Flow3KhataResponse(
         mode=res["mode"],
         fallback_reason=res["fallback_reason"],
@@ -356,6 +519,7 @@ async def flow3_khata_catalog(
         reply_vernacular=res["reply_vernacular"],
         reply_english=res["reply_english"],
         audio_url=audio_url,
+        cached=False,
     )
 
 
@@ -380,24 +544,52 @@ async def flow3_message_draft(
     product_title: Optional[str] = Form(None),
     price_inr: Optional[float] = Form(None),
     audio: Optional[UploadFile] = File(None),
+    audio_duration_sec: Optional[float] = Form(None),
 ) -> MessageDraftResponse:
+    cleaned_ctx = validate_text_length(context_text, field_name="draft context")
     audio_bytes: bytes | None = None
     audio_mime = "audio/webm"
     if audio is not None:
-        audio_bytes = await audio.read()
-        audio_mime = audio.content_type or "audio/webm"
+        raw_audio = await audio.read()
+        if raw_audio:
+            audio_bytes, audio_mime = validate_audio_upload(
+                raw_audio,
+                content_type=audio.content_type,
+                duration_sec=audio_duration_sec,
+            )
+
+    is_cacheable = not audio_bytes
+    cache_key = (
+        preset_cache.build_key(
+            "message_draft",
+            {
+                "language": language.strip().lower(),
+                "draft_type": draft_type.strip().lower(),
+                "context_text": cleaned_ctx or "",
+                "product_title": (product_title or "").strip(),
+                "price_inr": price_inr,
+            },
+        )
+        if is_cacheable
+        else None
+    )
+    if cache_key:
+        cached_payload = preset_cache.get(cache_key)
+        if cached_payload and _media_url_exists(cached_payload.get("audio_url")):
+            cached_payload["cached"] = True
+            return MessageDraftResponse(**cached_payload)
 
     res = run_flow3_message_draft(
         language_code=language,
         draft_type=draft_type,
-        context_text=context_text,
+        context_text=cleaned_ctx,
         audio_bytes=audio_bytes if audio_bytes else None,
         audio_mime=audio_mime,
         product_title=product_title,
         price_inr=price_inr,
     )
     audio_url = await synthesize_speech(res["draft_vernacular"], language)
-    return MessageDraftResponse(
+    response = MessageDraftResponse(
         mode=res["mode"],
         fallback_reason=res["fallback_reason"],
         language=language,
@@ -405,4 +597,8 @@ async def flow3_message_draft(
         draft_vernacular=res["draft_vernacular"],
         draft_english=res["draft_english"],
         audio_url=audio_url,
+        cached=False,
     )
+    if cache_key and (response.mode == "gemini_live" or not settings.use_live_gemini):
+        preset_cache.set(cache_key, response.model_dump())
+    return response

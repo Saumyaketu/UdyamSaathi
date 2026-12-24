@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   FileDown,
   FileText,
@@ -9,6 +10,7 @@ import {
   Loader2,
   Mic,
   Paperclip,
+  RefreshCw,
   Send,
   Sparkles,
   Square,
@@ -28,6 +30,7 @@ import {
   submitFlow3Khata,
   updateLedgerEntry,
 } from "@/lib/api";
+import { getUiStrings } from "@/lib/i18n";
 import type {
   ActiveFlow,
   CatalogProduct,
@@ -39,6 +42,33 @@ import type {
   LedgerSummary,
   UnitEconomicsResult,
 } from "@/lib/types";
+
+type RetryPayload =
+  | {
+      flow: "flow1";
+      ideaText?: string;
+      audioBlob?: Blob | null;
+      audioDurationSec?: number;
+      history?: { sender: "user" | "assistant"; text: string }[];
+      currentContext?: Record<string, unknown> | null;
+    }
+  | {
+      flow: "flow2";
+      isSamplePreset: boolean;
+      annualTurnoverInr: number;
+      loanAmountInr: number;
+      state: string;
+      supplyType: "goods" | "services";
+      businessName?: string;
+      notes?: string;
+      documentFile?: File | null;
+    }
+  | {
+      flow: "flow3";
+      isSamplePreset: boolean;
+      noteText?: string;
+      imageFile?: File | null;
+    };
 
 interface ChatMessage {
   id: string;
@@ -53,6 +83,8 @@ interface ChatMessage {
   htmlPreviewUrl?: string | null;
   mode?: "gemini_live" | "demo_fallback";
   fallbackReason?: string | null;
+  cached?: boolean;
+  retryPayload?: RetryPayload;
   timestamp: string;
 }
 
@@ -115,9 +147,18 @@ export default function HomePage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [filePreview, setFilePreview] = useState<string | null>(null);
   const [recordedAudio, setRecordedAudio] = useState<Blob | null>(null);
+  const [recordedDurationSec, setRecordedDurationSec] = useState<number>(0);
   const [isRecording, setIsRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
   const [isLoading, setIsLoading] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [retryableErrorAction, setRetryableErrorAction] = useState<(() => void) | null>(null);
+  const [retryingMsgId, setRetryingMsgId] = useState<string | null>(null);
+
+  const t = getUiStrings(language);
+  const maxImageMb = health?.limits?.max_image_upload_mb ?? 5;
+  const maxAudioMb = health?.limits?.max_audio_upload_mb ?? 4;
+  const maxAudioSec = health?.limits?.max_audio_duration_seconds ?? 60;
 
   // Flow 2 parameters
   const [annualTurnover, setAnnualTurnover] = useState<number>(600000);
@@ -138,6 +179,8 @@ export default function HomePage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const recordingStartedAtRef = useRef<number>(0);
   const createdObjectUrlsRef = useRef<Set<string>>(new Set());
   const sentObjectUrlsRef = useRef<Set<string>>(new Set());
 
@@ -171,6 +214,9 @@ export default function HomePage() {
   useEffect(() => {
     const urls = createdObjectUrlsRef.current;
     return () => {
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+      }
       urls.forEach((url) => URL.revokeObjectURL(url));
       urls.clear();
     };
@@ -195,6 +241,26 @@ export default function HomePage() {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setErrorBanner(null);
+    setRetryableErrorAction(null);
+
+    const isImageMime =
+      file.type.startsWith("image/") ||
+      /\.(png|jpe?g|webp|bmp|gif)$/i.test(file.name);
+    if (!isImageMime) {
+      setErrorBanner(t.invalidImageTypeError);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
+    const maxBytes = maxImageMb * 1024 * 1024;
+    if (file.size > maxBytes) {
+      const actualMb = (file.size / (1024 * 1024)).toFixed(2);
+      setErrorBanner(t.imageSizeLimitError(maxImageMb, actualMb));
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
     clearAttachment(true);
     const previewUrl = URL.createObjectURL(file);
     createdObjectUrlsRef.current.add(previewUrl);
@@ -205,9 +271,18 @@ export default function HomePage() {
     }
   };
 
+  const stopRecordingTimer = () => {
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+  };
+
   const toggleRecording = async () => {
     setErrorBanner(null);
+    setRetryableErrorAction(null);
     if (isRecording && mediaRecorderRef.current) {
+      stopRecordingTimer();
       mediaRecorderRef.current.stop();
       setIsRecording(false);
       return;
@@ -219,24 +294,47 @@ export default function HomePage() {
         ? new MediaRecorder(stream, { mimeType: preferredMime })
         : new MediaRecorder(stream);
       audioChunksRef.current = [];
+      recordingStartedAtRef.current = Date.now();
+      setRecordingSeconds(0);
 
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
       };
       recorder.onstop = () => {
+        stopRecordingTimer();
+        const elapsedSec = Math.max(
+          1,
+          Math.round((Date.now() - recordingStartedAtRef.current) / 1000)
+        );
         const finalMime = recorder.mimeType || preferredMime || "audio/webm";
         const blob = new Blob(audioChunksRef.current, { type: finalMime });
+        stream.getTracks().forEach((track) => track.stop());
+
+        if (blob.size > maxAudioMb * 1024 * 1024) {
+          setRecordedAudio(null);
+          setRecordedDurationSec(0);
+          setErrorBanner(t.audioSizeLimitError(maxAudioMb));
+          return;
+        }
         setRecordedAudio(blob);
+        setRecordedDurationSec(Math.min(elapsedSec, maxAudioSec));
         setActiveFlow("flow1");
-        stream.getTracks().forEach((t) => t.stop());
       };
       mediaRecorderRef.current = recorder;
       recorder.start();
       setIsRecording(true);
+      recordingTimerRef.current = setInterval(() => {
+        const secs = Math.floor((Date.now() - recordingStartedAtRef.current) / 1000);
+        setRecordingSeconds(secs);
+        if (secs >= maxAudioSec && mediaRecorderRef.current?.state === "recording") {
+          stopRecordingTimer();
+          mediaRecorderRef.current.stop();
+          setIsRecording(false);
+          setErrorBanner(t.audioDurationLimitError(maxAudioSec));
+        }
+      }, 500);
     } catch {
-      setErrorBanner(
-        "Microphone access unavailable. You can type your idea or use the 1-click sample presets below."
-      );
+      setErrorBanner(t.micUnavailableError);
     }
   };
 
@@ -254,89 +352,172 @@ export default function HomePage() {
     ]);
   };
 
-  const runFlow1 = async (overrideText?: string, overrideAudio?: Blob | null) => {
-    const ideaText = (overrideText ?? inputText).trim();
-    const audioToSend = overrideAudio === undefined ? recordedAudio : overrideAudio;
-    if (!ideaText && !audioToSend) {
-      setErrorBanner("Speak a voice note or type your micro-business idea first.");
-      return;
-    }
+  const buildFlow1History = () => {
+    const flow1Msgs = messages.filter((m) => m.id !== "welcome" && m.flow === "flow1");
+    return flow1Msgs
+      .flatMap((m, idx): { sender: "user" | "assistant"; text: string }[] => {
+        if (m.sender === "user" && m.text.startsWith("🎙️")) {
+          return [];
+        }
+        if (
+          m.sender === "assistant" &&
+          m.transcript &&
+          m.transcript !== "Voice note processed" &&
+          flow1Msgs[idx - 1]?.text.startsWith("🎙️")
+        ) {
+          return [
+            { sender: "user", text: m.transcript },
+            { sender: "assistant", text: m.text },
+          ];
+        }
+        return [{ sender: m.sender, text: m.text }];
+      })
+      .slice(-8);
+  };
 
-    setErrorBanner(null);
-    appendUserMessage(
-      audioToSend
-        ? `🎙️ Voice note sent${ideaText ? `: "${ideaText}"` : ""}`
-        : ideaText,
-      "flow1"
-    );
-    if (!overrideText) setInputText("");
-    setRecordedAudio(null);
-    setIsLoading(true);
-
+  const executeFlow1Request = async (
+    payload: Extract<RetryPayload, { flow: "flow1" }>,
+    replaceMessageId?: string
+  ) => {
     try {
-      const flow1Msgs = messages.filter((m) => m.id !== "welcome" && m.flow === "flow1");
-      const flow1History = flow1Msgs
-        .flatMap((m, idx): { sender: "user" | "assistant"; text: string }[] => {
-          if (m.sender === "user" && m.text.startsWith("🎙️ Voice note sent")) {
-            return [];
-          }
-          if (
-            m.sender === "assistant" &&
-            m.transcript &&
-            m.transcript !== "Voice note processed" &&
-            flow1Msgs[idx - 1]?.text.startsWith("🎙️ Voice note sent")
-          ) {
-            return [
-              { sender: "user", text: m.transcript },
-              { sender: "assistant", text: m.text },
-            ];
-          }
-          return [{ sender: m.sender, text: m.text }];
-        })
-        .slice(-8);
       const res = await submitFlow1Voice({
         language,
-        text: ideaText || undefined,
-        audioBlob: audioToSend,
-        history: flow1History,
-        currentContext: flow1Data?.unit_economics
-          ? (flow1Data.unit_economics as unknown as Record<string, unknown>)
-          : null,
+        text: payload.ideaText,
+        audioBlob: payload.audioBlob,
+        audioDurationSec: payload.audioDurationSec,
+        history: payload.history,
+        currentContext: payload.currentContext,
       });
       if (res.unit_economics) {
         setFlow1Data(res);
         setFlow1Baseline(res.unit_economics);
         setWorkspaceTab("flow1");
       }
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          sender: "assistant",
-          flow: "flow1",
-          text: res.reply_vernacular,
-          englishTranslation: res.reply_english,
-          transcript: res.transcript,
-          audioUrl: mediaUrl(res.audio_url),
-          mode: res.mode,
-          fallbackReason: res.fallback_reason,
-          timestamp: nowTime(),
-        },
-      ]);
+      const nextMsg: ChatMessage = {
+        id: replaceMessageId || `a-${Date.now()}`,
+        sender: "assistant",
+        flow: "flow1",
+        text: res.reply_vernacular,
+        englishTranslation: res.reply_english,
+        transcript: res.transcript,
+        audioUrl: mediaUrl(res.audio_url),
+        mode: res.mode,
+        fallbackReason: res.fallback_reason,
+        cached: res.cached,
+        retryPayload: payload,
+        timestamp: nowTime(),
+      };
+      setMessages((prev) =>
+        replaceMessageId
+          ? prev.map((m) => (m.id === replaceMessageId ? nextMsg : m))
+          : [...prev, nextMsg]
+      );
+      setRetryableErrorAction(null);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Could not reach backend API");
+      setRetryableErrorAction(() => () => {
+        setErrorBanner(null);
+        setIsLoading(true);
+        executeFlow1Request(payload, replaceMessageId).finally(() => setIsLoading(false));
+      });
+    }
+  };
+
+  const runFlow1 = async (overrideText?: string, overrideAudio?: Blob | null) => {
+    const ideaText = (overrideText ?? inputText).trim();
+    const audioToSend = overrideAudio === undefined ? recordedAudio : overrideAudio;
+    const durationToSend = audioToSend ? recordedDurationSec : undefined;
+    if (!ideaText && !audioToSend) {
+      setRetryableErrorAction(null);
+      setErrorBanner(t.emptyIdeaError);
+      return;
+    }
+
+    setErrorBanner(null);
+    setRetryableErrorAction(null);
+    appendUserMessage(
+      audioToSend
+        ? `🎙️ Voice note${ideaText ? `: "${ideaText}"` : ""}`
+        : ideaText,
+      "flow1"
+    );
+    if (!overrideText) setInputText("");
+    setRecordedAudio(null);
+    setRecordedDurationSec(0);
+    setIsLoading(true);
+
+    const payload: Extract<RetryPayload, { flow: "flow1" }> = {
+      flow: "flow1",
+      ideaText: ideaText || undefined,
+      audioBlob: audioToSend,
+      audioDurationSec: durationToSend,
+      history: buildFlow1History(),
+      currentContext: flow1Data?.unit_economics
+        ? (flow1Data.unit_economics as unknown as Record<string, unknown>)
+        : null,
+    };
+
+    try {
+      await executeFlow1Request(payload);
     } finally {
       setIsLoading(false);
     }
   };
 
+  const executeFlow2Request = async (
+    payload: Extract<RetryPayload, { flow: "flow2" }>,
+    replaceMessageId?: string
+  ) => {
+    try {
+      const res = await submitFlow2Doc({
+        language,
+        annualTurnoverInr: payload.annualTurnoverInr,
+        loanAmountInr: payload.loanAmountInr,
+        state: payload.state,
+        supplyType: payload.supplyType,
+        businessName: payload.businessName,
+        notes: payload.notes,
+        documentFile: payload.documentFile,
+      });
+      setFlow2Data(res);
+      setWorkspaceTab("flow2");
+      const nextMsg: ChatMessage = {
+        id: replaceMessageId || `a-${Date.now()}`,
+        sender: "assistant",
+        flow: "flow2",
+        text: res.reply_vernacular,
+        englishTranslation: res.reply_english,
+        audioUrl: mediaUrl(res.audio_url),
+        pdfUrl: mediaUrl(res.pdf_url),
+        htmlPreviewUrl: mediaUrl(res.html_preview_url),
+        mode: res.mode,
+        fallbackReason: res.fallback_reason,
+        cached: res.cached,
+        retryPayload: payload,
+        timestamp: nowTime(),
+      };
+      setMessages((prev) =>
+        replaceMessageId
+          ? prev.map((m) => (m.id === replaceMessageId ? nextMsg : m))
+          : [...prev, nextMsg]
+      );
+      setRetryableErrorAction(null);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Document check failed");
+      setRetryableErrorAction(() => () => {
+        setErrorBanner(null);
+        setIsLoading(true);
+        executeFlow2Request(payload, replaceMessageId).finally(() => setIsLoading(false));
+      });
+    }
+  };
+
   const runFlow2 = async (isSamplePreset = false) => {
     setErrorBanner(null);
+    setRetryableErrorAction(null);
     const fileToSend = isSamplePreset ? null : selectedFile;
     if (fileToSend && !idConsentChecked) {
-      setErrorBanner(
-        "Please check the privacy consent box before uploading an ID image (use a synthetic mock ID for demos)."
-      );
+      setErrorBanner(t.consentRequiredError);
       return;
     }
 
@@ -346,53 +527,81 @@ export default function HomePage() {
     }
 
     const labelText = fileToSend
-      ? `🪪 Uploaded ID/Note: ${fileToSend.name} (${supplyType === "services" ? "Services" : "Goods"}, Turnover ₹${annualTurnover.toLocaleString("en-IN")}, Loan ₹${loanAmount.toLocaleString("en-IN")})`
-      : `🪪 Check Udyam & PM Mudra eligibility (Sample Mock ID, ${supplyType === "services" ? "Services" : "Goods"}, ${stateName}, Loan ₹${loanAmount.toLocaleString("en-IN")})`;
+      ? `🪪 ${fileToSend.name} (${supplyType === "services" ? t.servicesOptionLabel : t.goodsOptionLabel}, ₹${annualTurnover.toLocaleString("en-IN")}, ₹${loanAmount.toLocaleString("en-IN")})`
+      : `🪪 ${t.preset2Label} (${supplyType === "services" ? t.servicesOptionLabel : t.goodsOptionLabel}, ${stateName}, ₹${loanAmount.toLocaleString("en-IN")})`;
 
     appendUserMessage(labelText, "flow2", previewToKeep);
     if (!isSamplePreset) clearAttachment(false);
     setIsLoading(true);
 
+    const payload: Extract<RetryPayload, { flow: "flow2" }> = {
+      flow: "flow2",
+      isSamplePreset,
+      annualTurnoverInr: annualTurnover,
+      loanAmountInr: loanAmount,
+      state: stateName,
+      supplyType,
+      businessName: flow1Data?.unit_economics?.business_type || "Homemade Pickles & Masala",
+      notes: inputText.trim() || undefined,
+      documentFile: fileToSend,
+    };
+
     try {
-      const res = await submitFlow2Doc({
-        language,
-        annualTurnoverInr: annualTurnover,
-        loanAmountInr: loanAmount,
-        state: stateName,
-        supplyType,
-        businessName: flow1Data?.unit_economics?.business_type || "Homemade Pickles & Masala",
-        notes: inputText.trim() || undefined,
-        documentFile: fileToSend,
-      });
-      setFlow2Data(res);
-      setWorkspaceTab("flow2");
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          sender: "assistant",
-          flow: "flow2",
-          text: res.reply_vernacular,
-          englishTranslation: res.reply_english,
-          audioUrl: mediaUrl(res.audio_url),
-          pdfUrl: mediaUrl(res.pdf_url),
-          htmlPreviewUrl: mediaUrl(res.html_preview_url),
-          mode: res.mode,
-          fallbackReason: res.fallback_reason,
-          timestamp: nowTime(),
-        },
-      ]);
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : "Document check failed");
+      await executeFlow2Request(payload);
     } finally {
       setIsLoading(false);
     }
   };
 
+  const executeFlow3Request = async (
+    payload: Extract<RetryPayload, { flow: "flow3" }>,
+    replaceMessageId?: string
+  ) => {
+    try {
+      const res = await submitFlow3Khata({
+        language,
+        notes: payload.noteText,
+        imageFile: payload.imageFile,
+      });
+      const latest = await fetchLedgerState();
+      setLedgerEntries(latest.entries);
+      setLedgerSummary(latest.summary);
+      setCatalogProducts(latest.catalog);
+      setWorkspaceTab("flow3");
+      const nextMsg: ChatMessage = {
+        id: replaceMessageId || `a-${Date.now()}`,
+        sender: "assistant",
+        flow: "flow3",
+        text: res.reply_vernacular,
+        englishTranslation: res.reply_english,
+        audioUrl: mediaUrl(res.audio_url),
+        mode: res.mode,
+        fallbackReason: res.fallback_reason,
+        cached: res.cached,
+        retryPayload: payload,
+        timestamp: nowTime(),
+      };
+      setMessages((prev) =>
+        replaceMessageId
+          ? prev.map((m) => (m.id === replaceMessageId ? nextMsg : m))
+          : [...prev, nextMsg]
+      );
+      setRetryableErrorAction(null);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Khata extraction failed");
+      setRetryableErrorAction(() => () => {
+        setErrorBanner(null);
+        setIsLoading(true);
+        executeFlow3Request(payload, replaceMessageId).finally(() => setIsLoading(false));
+      });
+    }
+  };
+
   const runFlow3 = async (isSamplePreset = false) => {
     setErrorBanner(null);
+    setRetryableErrorAction(null);
     const noteText = isSamplePreset
-      ? "14 mango pickle jars sold ₹1960, mustard oil & spices ₹760, 40 glass jars stock"
+      ? t.preset3Note
       : inputText.trim();
 
     const fileToSend = isSamplePreset ? null : selectedFile;
@@ -402,8 +611,8 @@ export default function HomePage() {
     }
 
     const labelText = fileToSend
-      ? `📒 Snapped Khata / Product Photo: ${fileToSend.name}${noteText ? ` — ${noteText}` : ""}`
-      : `📒 Update Khata & Catalog: ${noteText || "Sample handwritten khata"}`;
+      ? `📒 ${fileToSend.name}${noteText ? ` — ${noteText}` : ""}`
+      : `📒 ${noteText || t.preset3Label}`;
 
     appendUserMessage(labelText, "flow3", previewToKeep);
     if (!isSamplePreset) {
@@ -412,34 +621,35 @@ export default function HomePage() {
     }
     setIsLoading(true);
 
+    const payload: Extract<RetryPayload, { flow: "flow3" }> = {
+      flow: "flow3",
+      isSamplePreset,
+      noteText: noteText || undefined,
+      imageFile: fileToSend,
+    };
+
     try {
-      const res = await submitFlow3Khata({
-        language,
-        notes: noteText || undefined,
-        imageFile: fileToSend,
-      });
-      const latest = await fetchLedgerState();
-      setLedgerEntries(latest.entries);
-      setLedgerSummary(latest.summary);
-      setCatalogProducts(latest.catalog);
-      setWorkspaceTab("flow3");
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          sender: "assistant",
-          flow: "flow3",
-          text: res.reply_vernacular,
-          englishTranslation: res.reply_english,
-          audioUrl: mediaUrl(res.audio_url),
-          mode: res.mode,
-          fallbackReason: res.fallback_reason,
-          timestamp: nowTime(),
-        },
-      ]);
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : "Khata extraction failed");
+      await executeFlow3Request(payload);
     } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleRetryMessage = async (msg: ChatMessage) => {
+    if (!msg.retryPayload || isLoading) return;
+    setErrorBanner(null);
+    setRetryingMsgId(msg.id);
+    setIsLoading(true);
+    try {
+      if (msg.retryPayload.flow === "flow1") {
+        await executeFlow1Request(msg.retryPayload, msg.id);
+      } else if (msg.retryPayload.flow === "flow2") {
+        await executeFlow2Request(msg.retryPayload, msg.id);
+      } else {
+        await executeFlow3Request(msg.retryPayload, msg.id);
+      }
+    } finally {
+      setRetryingMsgId(null);
       setIsLoading(false);
     }
   };
@@ -521,9 +731,7 @@ export default function HomePage() {
                   GHCI 27 • PS1
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Voice-First Vernacular AI Co-Founder for Micro-Entrepreneurs
-              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">{t.headerSubtitle}</p>
             </div>
           </div>
 
@@ -549,10 +757,10 @@ export default function HomePage() {
               />
               <span>
                 {!health
-                  ? "Backend Offline (Start FastAPI :8000)"
+                  ? t.backendOffline
                   : health.live_gemini_enabled
-                  ? `Gemini Live + Edge TTS`
-                  : "Grounded Demo Mode + Edge TTS"}
+                  ? t.geminiLiveBadge
+                  : t.demoModeBadge}
               </span>
             </div>
 
@@ -586,7 +794,7 @@ export default function HomePage() {
               : "bg-white text-slate-700 border-slate-200"
           }`}
         >
-          WhatsApp Voice Chat
+          {t.mobileChatBtn}
         </button>
         <button
           onClick={() => setMobileView("workspace")}
@@ -596,7 +804,7 @@ export default function HomePage() {
               : "bg-white text-slate-700 border-slate-200"
           }`}
         >
-          Founder Workspace
+          {t.mobileWorkspaceBtn}
         </button>
       </div>
 
@@ -616,20 +824,20 @@ export default function HomePage() {
               </div>
               <div>
                 <div className="font-bold text-sm flex items-center gap-1.5">
-                  <span>UdyamSaathi AI</span>
+                  <span>{t.chatSimulatorTitle}</span>
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
                 </div>
                 <div className="text-[11px] text-emerald-100">
                   {isRecording
-                    ? "Recording voice note..."
+                    ? `${t.chatRecording} (${recordingSeconds}s / ${maxAudioSec}s)...`
                     : isLoading
-                    ? "Typing & generating regional voice..."
-                    : "WhatsApp Voice Simulator • Online"}
+                    ? t.chatTyping
+                    : t.chatOnline}
                 </div>
               </div>
             </div>
             <span className="text-[10px] bg-white/15 px-2 py-1 rounded-full font-medium">
-              Zero-UI Mode
+              {t.zeroUiMode}
             </span>
           </div>
 
@@ -637,6 +845,16 @@ export default function HomePage() {
           <div className="flex-1 wa-wallpaper p-3.5 overflow-y-auto space-y-3">
             {messages.map((msg) => {
               const isUser = msg.sender === "user";
+              const isWelcome = msg.id === "welcome";
+              const displayText = isWelcome ? t.welcomeText : msg.text;
+              const displayEnglish = isWelcome ? t.welcomeEnglish : msg.englishTranslation;
+              const isRateLimitOrErrorFallback =
+                msg.mode === "demo_fallback" &&
+                Boolean(msg.fallbackReason) &&
+                /(429|503|500|limit|error|unavailable|fallback triggered)/i.test(
+                  msg.fallbackReason || ""
+                );
+
               return (
                 <div
                   key={msg.id}
@@ -659,65 +877,111 @@ export default function HomePage() {
 
                     {msg.transcript && (
                       <div className="text-[11px] bg-slate-100 rounded-lg px-2.5 py-1.5 text-slate-600 border border-slate-200">
-                        <span className="font-semibold">Heard:</span> &ldquo;{msg.transcript}&rdquo;
+                        <span className="font-semibold">{t.heardLabel}</span> &ldquo;{msg.transcript}&rdquo;
                       </div>
                     )}
 
-                    <p className="whitespace-pre-wrap leading-relaxed">{msg.text}</p>
+                    <p className="whitespace-pre-wrap leading-relaxed">{displayText}</p>
 
                     {msg.audioUrl && (
                       <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2 flex flex-col gap-1">
                         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800">
                           <Volume2 className="w-3.5 h-3.5" />
-                          <span>Regional Voice Reply (Edge Neural TTS)</span>
+                          <span>{t.voiceReplyLabel}</span>
                         </div>
                         <audio controls src={msg.audioUrl} className="w-full h-8" />
                       </div>
                     )}
 
                     {(msg.pdfUrl || msg.htmlPreviewUrl) && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {msg.pdfUrl && (
-                          <a
-                            href={msg.pdfUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg hover:bg-emerald-700"
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex flex-wrap gap-1.5">
+                          {msg.pdfUrl && (
+                            <a
+                              href={msg.pdfUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg hover:bg-emerald-700"
+                            >
+                              <FileDown className="w-3.5 h-3.5" />
+                              <span>{t.mudraPdfBtn}</span>
+                            </a>
+                          )}
+                          {msg.htmlPreviewUrl && (
+                            <a
+                              href={msg.htmlPreviewUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-semibold bg-slate-100 text-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-200"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              <span>{t.bilingualFormBtn}</span>
+                            </a>
+                          )}
+                        </div>
+                        <p className="text-[10.5px] text-slate-500 leading-snug">
+                          {t.nonAdvisoryDisclaimer}
+                        </p>
+                      </div>
+                    )}
+
+                    {msg.mode === "demo_fallback" && msg.fallbackReason && (
+                      <div
+                        className={`rounded-lg px-2.5 py-1.5 text-[11px] border flex items-center justify-between gap-2 flex-wrap ${
+                          isRateLimitOrErrorFallback
+                            ? "bg-amber-50 border-amber-300 text-amber-900"
+                            : "bg-slate-50 border-slate-200 text-slate-600"
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <AlertTriangle
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              isRateLimitOrErrorFallback ? "text-amber-600" : "text-slate-500"
+                            }`}
+                          />
+                          <span className="truncate" title={msg.fallbackReason}>
+                            <strong>{t.fallbackBadgeTitle}:</strong> {msg.fallbackReason}
+                          </span>
+                        </div>
+                        {msg.retryPayload && (
+                          <button
+                            type="button"
+                            disabled={isLoading}
+                            onClick={() => handleRetryMessage(msg)}
+                            className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 disabled:opacity-50 shrink-0"
                           >
-                            <FileDown className="w-3.5 h-3.5" />
-                            <span>Mudra/Udyam PDF</span>
-                          </a>
-                        )}
-                        {msg.htmlPreviewUrl && (
-                          <a
-                            href={msg.htmlPreviewUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-xs font-semibold bg-slate-100 text-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-200"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                            <span>Bilingual Form</span>
-                          </a>
+                            <RefreshCw
+                              className={`w-3 h-3 ${
+                                retryingMsgId === msg.id ? "animate-spin" : ""
+                              }`}
+                            />
+                            <span>{t.retryLiveAiBtn}</span>
+                          </button>
                         )}
                       </div>
                     )}
 
-                    {msg.englishTranslation && (
+                    {displayEnglish && (
                       <details className="text-[11px] text-slate-600 border-t border-slate-100 pt-1.5">
                         <summary className="cursor-pointer font-semibold text-emerald-700 hover:underline">
-                          English Summary (For Judges / Mentors)
+                          {t.englishSummaryLabel}
                         </summary>
-                        <p className="mt-1 leading-relaxed">{msg.englishTranslation}</p>
+                        <p className="mt-1 leading-relaxed">{displayEnglish}</p>
                       </details>
                     )}
 
                     <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
-                      <span>
+                      <span className="flex items-center gap-1.5">
                         {msg.mode
                           ? msg.mode === "gemini_live"
-                            ? "Gemini Live"
-                            : "Grounded Demo"
+                            ? t.modeGeminiLive
+                            : t.modeDemoFallback
                           : ""}
+                        {msg.cached && (
+                          <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.2 rounded-full font-semibold">
+                            ⚡ {t.cachedBadge}
+                          </span>
+                        )}
                       </span>
                       <span>{msg.timestamp}</span>
                     </div>
@@ -730,7 +994,7 @@ export default function HomePage() {
               <div className="flex justify-start">
                 <div className="bg-white rounded-2xl px-3.5 py-2.5 shadow-sm border border-slate-200 flex items-center gap-2 text-xs text-slate-600">
                   <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
-                  <span>Analyzing &amp; synthesizing regional voice note...</span>
+                  <span>{t.analyzingText}</span>
                 </div>
               </div>
             )}
@@ -739,31 +1003,46 @@ export default function HomePage() {
 
           {/* Error Banner */}
           {errorBanner && (
-            <div className="bg-rose-50 border-t border-rose-200 px-3 py-2 text-xs text-rose-700 flex items-center justify-between">
-              <span>{errorBanner}</span>
-              <button onClick={() => setErrorBanner(null)}>
-                <X className="w-4 h-4" />
-              </button>
+            <div className="bg-rose-50 border-t border-rose-200 px-3 py-2 text-xs text-rose-700 flex items-center justify-between gap-2">
+              <span className="flex-1">{errorBanner}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {retryableErrorAction && (
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={retryableErrorAction}
+                    className="inline-flex items-center gap-1 bg-rose-600 hover:bg-rose-700 text-white font-bold px-2 py-1 rounded-md text-[11px]"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>{t.retryBtn}</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    setErrorBanner(null);
+                    setRetryableErrorAction(null);
+                  }}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           )}
 
           {/* Quick Demo Presets */}
           <div className="bg-slate-50 border-t border-slate-200 px-3 py-2 flex items-center gap-1.5 overflow-x-auto">
             <span className="text-[10px] font-bold uppercase text-slate-400 shrink-0 flex items-center gap-1">
-              <Sparkles className="w-3 h-3 text-emerald-600" /> Try:
+              <Sparkles className="w-3 h-3 text-emerald-600" /> {t.tryLabel}
             </span>
             <button
               disabled={isLoading}
               onClick={() => {
                 setActiveFlow("flow1");
-                runFlow1(
-                  "मैं जयपुर में ₹15,000 से घर का बना अचार का बिज़नेस शुरू करना चाहती हूँ।",
-                  null
-                );
+                runFlow1(t.preset1Prompt, null);
               }}
               className="shrink-0 text-[11px] font-semibold bg-white hover:bg-emerald-50 border border-slate-200 text-slate-700 px-2.5 py-1 rounded-full transition"
             >
-              🎙️ Pickle ₹15k (Jaipur)
+              {t.preset1Label}
             </button>
             <button
               disabled={isLoading}
@@ -773,7 +1052,7 @@ export default function HomePage() {
               }}
               className="shrink-0 text-[11px] font-semibold bg-white hover:bg-emerald-50 border border-slate-200 text-slate-700 px-2.5 py-1 rounded-full transition"
             >
-              🪪 Mock ID → Mudra PDF
+              {t.preset2Label}
             </button>
             <button
               disabled={isLoading}
@@ -783,18 +1062,18 @@ export default function HomePage() {
               }}
               className="shrink-0 text-[11px] font-semibold bg-white hover:bg-emerald-50 border border-slate-200 text-slate-700 px-2.5 py-1 rounded-full transition"
             >
-              📒 Khata Snap → Catalog
+              {t.preset3Label}
             </button>
           </div>
 
-          {/* Flow Selector & Optional Flow 2 Params */}
+          {/* Flow Selector, Tab Hints & Optional Flow 2 Params */}
           <div className="bg-white border-t border-slate-200 px-3 pt-2 space-y-2">
             <div className="flex gap-1">
               {(
                 [
-                  { id: "flow1", label: "1. Voice Idea" },
-                  { id: "flow2", label: "2. ID → Mudra PDF" },
-                  { id: "flow3", label: "3. Khata → Catalog" },
+                  { id: "flow1", label: t.flow1Tab },
+                  { id: "flow2", label: t.flow2Tab },
+                  { id: "flow3", label: t.flow3Tab },
                 ] as const
               ).map((tab) => (
                 <button
@@ -814,11 +1093,22 @@ export default function HomePage() {
               ))}
             </div>
 
+            <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 px-0.5 flex-wrap">
+              <span>
+                {activeFlow === "flow1"
+                  ? t.flow1Hint
+                  : activeFlow === "flow2"
+                  ? t.flow2Hint
+                  : t.flow3Hint}
+              </span>
+              <span className="text-[10px] text-slate-400 shrink-0">{t.limitNote}</span>
+            </div>
+
             {activeFlow === "flow2" && (
               <div className="space-y-2 text-[11px]">
                 {/* Goods vs Services GST Toggle */}
                 <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5">
-                  <span className="font-semibold text-slate-600">Business Type (GST):</span>
+                  <span className="font-semibold text-slate-600">{t.gstBusinessTypeLabel}</span>
                   <div className="inline-flex rounded-md bg-white border border-slate-200 p-0.5">
                     <button
                       type="button"
@@ -829,7 +1119,7 @@ export default function HomePage() {
                           : "text-slate-600 hover:bg-slate-100"
                       }`}
                     >
-                      Goods (₹40L)
+                      {t.goodsOptionLabel}
                     </button>
                     <button
                       type="button"
@@ -840,14 +1130,14 @@ export default function HomePage() {
                           : "text-slate-600 hover:bg-slate-100"
                       }`}
                     >
-                      Services (₹20L)
+                      {t.servicesOptionLabel}
                     </button>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-1.5">
                   <label className="flex flex-col text-slate-500">
-                    <span>Turnover (₹/yr)</span>
+                    <span>{t.turnoverLabel}</span>
                     <input
                       type="number"
                       value={annualTurnover}
@@ -856,7 +1146,7 @@ export default function HomePage() {
                     />
                   </label>
                   <label className="flex flex-col text-slate-500">
-                    <span>Mudra Loan (₹)</span>
+                    <span>{t.loanAmountLabel}</span>
                     <input
                       type="number"
                       value={loanAmount}
@@ -865,7 +1155,7 @@ export default function HomePage() {
                     />
                   </label>
                   <label className="flex flex-col text-slate-500">
-                    <span>State</span>
+                    <span>{t.stateLabel}</span>
                     <input
                       type="text"
                       value={stateName}
@@ -882,11 +1172,10 @@ export default function HomePage() {
                     onChange={(e) => setIdConsentChecked(e.target.checked)}
                     className="mt-0.5 accent-emerald-700"
                   />
-                  <span>
-                    I consent to in-memory OCR &amp; automatic PII masking before display/PDF.
-                    Raw ID images are <strong>never stored</strong> (use synthetic mock IDs for demos).
-                  </span>
+                  <span>{t.idConsentText}</span>
                 </label>
+
+                <p className="text-[10px] text-slate-500 px-0.5">{t.nonAdvisoryDisclaimer}</p>
               </div>
             )}
 
@@ -895,13 +1184,14 @@ export default function HomePage() {
               <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 text-xs text-emerald-800">
                 <span className="truncate">
                   {recordedAudio
-                    ? "🎙️ Voice note recorded — click Send to analyze"
+                    ? `${t.voiceRecordedChip} (${recordedDurationSec}s)`
                     : `📎 ${selectedFile?.name}`}
                 </span>
                 <button
                   onClick={() => {
                     clearAttachment();
                     setRecordedAudio(null);
+                    setRecordedDurationSec(0);
                   }}
                   className="text-emerald-700 hover:text-rose-600"
                 >
@@ -954,10 +1244,10 @@ export default function HomePage() {
               }}
               placeholder={
                 activeFlow === "flow1"
-                  ? "Speak or type idea in Hindi/Tamil/English..."
+                  ? t.flow1Placeholder
                   : activeFlow === "flow2"
-                  ? "Optional note + click Send to pre-fill form..."
-                  : "Optional khata note or attach ledger photo..."
+                  ? t.flow2Placeholder
+                  : t.flow3Placeholder
               }
               className="flex-1 bg-slate-100 border border-slate-200 rounded-full px-3.5 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
@@ -983,6 +1273,10 @@ export default function HomePage() {
           <WorkspacePanel
             activeTab={workspaceTab}
             onSelectTab={setWorkspaceTab}
+            onNavigateFlow={(flow) => {
+              setActiveFlow(flow);
+              setWorkspaceTab(flow);
+            }}
             language={language}
             flow1Data={flow1Data}
             flow1Baseline={flow1Baseline}

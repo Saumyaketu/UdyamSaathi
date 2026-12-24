@@ -131,6 +131,7 @@ export async function submitFlow1Voice(params: {
   language: string;
   text?: string;
   audioBlob?: Blob | null;
+  audioDurationSec?: number;
   history?: { sender: "user" | "assistant"; text: string }[];
   currentContext?: Record<string, unknown> | null;
 }): Promise<Flow1VoiceResponse> {
@@ -139,6 +140,9 @@ export async function submitFlow1Voice(params: {
   if (params.text) formData.append("text", params.text);
   if (params.audioBlob) {
     formData.append("audio", params.audioBlob, audioFilenameFromMime(params.audioBlob.type));
+    if (params.audioDurationSec !== undefined) {
+      formData.append("audio_duration_sec", String(params.audioDurationSec));
+    }
   }
   if (params.history?.length) {
     formData.append("history", JSON.stringify(params.history));

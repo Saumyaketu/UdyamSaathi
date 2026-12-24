@@ -99,17 +99,20 @@ def _generate_json_with_retry(
             ):
                 break
 
-    status_hint = ""
     if last_exc is not None:
-        for code in ("503", "429", "500"):
-            if code in str(last_exc):
-                status_hint = f" ({code})"
-                break
-    return None, f"Gemini fallback triggered: {type(last_exc).__name__}{status_hint}"
+        err_text = str(last_exc)
+        if "429" in err_text or "RESOURCE_EXHAUSTED" in err_text:
+            return None, "Gemini rate limit reached (429) — switched to grounded offline fallback"
+        if "503" in err_text or "UNAVAILABLE" in err_text:
+            return None, "Gemini temporarily unavailable (503) — switched to grounded offline fallback"
+        if "500" in err_text:
+            return None, "Gemini service error (500) — switched to grounded offline fallback"
+        return None, f"Gemini request error ({type(last_exc).__name__}) — switched to grounded offline fallback"
+    return None, "Gemini unavailable — switched to grounded offline fallback"
 
 
 _CITY_MAP: list[tuple[tuple[str, ...], str]] = [
-    (("jaipur", "जयपुर"), "Jaipur, Rajasthan"),
+    (("jaipur", "जयपुर", "जयपूर", "ஜெய்ப்பூ", "জয়পুর", "జైపూర్"), "Jaipur, Rajasthan"),
     (("jodhpur", "जोधपुर"), "Jodhpur, Rajasthan"),
     (("udaipur", "उदयपुर"), "Udaipur, Rajasthan"),
     (("lucknow", "लखनऊ"), "Lucknow, Uttar Pradesh"),
@@ -256,11 +259,20 @@ def _extract_demo_override_patch(
         updated["target_monthly_units"] = int(new_units)
         changes.append(f"target volume → {int(new_units)} units/mo")
 
-    # Capital override
-    new_cap = _extract_capital_inr(text)
-    if new_cap is not None and any(k in low for k in ("capital", "budget", "investment", "पूंजी", "बजट")):
-        updated["capital_inr"] = new_cap
-        changes.append(f"capital → ₹{int(new_cap):,}")
+    # Capital override (prefer amount adjacent to capital/budget keyword so earlier ₹ values aren't misread)
+    if any(k in low for k in ("capital", "budget", "investment", "पूंजी", "बजट")):
+        new_cap = (
+            _first_amount(
+                r"(?:capital|budget|investment|पूंजी|बजट)\s*(?:is|of|at|to|=)?\s*(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)"
+            )
+            or _first_amount(
+                r"(?:₹|rs\.?|inr)\s*(\d+(?:\.\d+)?)\s*(?:capital|budget|investment|पूंजी|बजट)"
+            )
+            or _extract_capital_inr(text)
+        )
+        if new_cap is not None and new_cap > 0:
+            updated["capital_inr"] = new_cap
+            changes.append(f"capital → ₹{int(new_cap):,}")
 
     # City override
     new_city = _extract_city(text)
@@ -456,7 +468,11 @@ Return ONLY valid JSON with these exact keys:
             }
         fallback_reason = retry_err
     else:
-        fallback_reason = "GEMINI_API_KEY not configured (running grounded offline demo mode)"
+        fallback_reason = (
+            "Demo mode active (running grounded offline fallback)"
+            if settings.DEMO_MODE == "true"
+            else "GEMINI_API_KEY not configured (running grounded offline demo mode)"
+        )
 
     # Deterministic grounded Demo Fallback with multi-turn override support
     override_result = (
@@ -656,7 +672,11 @@ For "redaction_boxes", provide normalized [ymin, xmin, ymax, xmax] bounding boxe
             }
         fallback_reason = retry_err
     elif not client:
-        fallback_reason = "GEMINI_API_KEY not configured (running grounded offline demo mode)"
+        fallback_reason = (
+            "Demo mode active (running grounded offline fallback)"
+            if settings.DEMO_MODE == "true"
+            else "GEMINI_API_KEY not configured (running grounded offline demo mode)"
+        )
     else:
         fallback_reason = "Sample mock ID used (no image uploaded)"
 
@@ -783,7 +803,11 @@ Return ONLY valid JSON:
                 }
         fallback_reason = retry_err or "Could not extract structured rows from input"
     elif not client:
-        fallback_reason = "GEMINI_API_KEY not configured (running grounded offline demo mode)"
+        fallback_reason = (
+            "Demo mode active (running grounded offline fallback)"
+            if settings.DEMO_MODE == "true"
+            else "GEMINI_API_KEY not configured (running grounded offline demo mode)"
+        )
     else:
         fallback_reason = "Sample handwritten khata preset loaded"
 
@@ -907,7 +931,11 @@ Return ONLY valid JSON:
             }
         fallback_reason = retry_err
     else:
-        fallback_reason = "GEMINI_API_KEY not configured (running grounded offline demo mode)"
+        fallback_reason = (
+            "Demo mode active (running grounded offline fallback)"
+            if settings.DEMO_MODE == "true"
+            else "GEMINI_API_KEY not configured (running grounded offline demo mode)"
+        )
 
     prod = product_title or "ताज़ा घर का बना अचार"
     price_tag = f"₹{int(price_inr)}" if price_inr else "₹140"

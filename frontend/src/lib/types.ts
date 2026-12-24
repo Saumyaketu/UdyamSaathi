@@ -4,11 +4,19 @@ export interface LanguageOption {
   native_name: string;
 }
 
+export interface GuardrailLimits {
+  max_image_upload_mb: number;
+  max_audio_upload_mb: number;
+  max_audio_duration_seconds: number;
+  max_text_input_chars: number;
+}
+
 export interface HealthResponse {
   status: string;
   live_gemini_enabled: boolean;
   gemini_model: string;
   tts_provider: string;
+  limits?: GuardrailLimits;
   supported_languages: LanguageOption[];
 }
 
@@ -48,6 +56,7 @@ export interface Flow1VoiceResponse {
   audio_url: string | null;
   unit_economics: UnitEconomicsResult | null;
   citations: string[];
+  cached?: boolean;
 }
 
 export interface ExtractedDocFields {
@@ -76,6 +85,7 @@ export interface EligibilityAssessment {
   bank_steps?: string[];
   recommended_next_steps: string[];
   citations: string[];
+  disclaimer?: string;
 }
 
 export interface Flow2DocResponse {
@@ -91,6 +101,7 @@ export interface Flow2DocResponse {
   reply_vernacular: string;
   reply_english: string;
   audio_url: string | null;
+  cached?: boolean;
 }
 
 export interface LedgerEntry {
@@ -137,6 +148,7 @@ export interface MessageDraftResponse {
   draft_vernacular: string;
   draft_english: string;
   audio_url: string | null;
+  cached?: boolean;
 }
 
 export interface Flow3KhataResponse {
@@ -149,6 +161,7 @@ export interface Flow3KhataResponse {
   reply_vernacular: string;
   reply_english: string;
   audio_url: string | null;
+  cached?: boolean;
 }
 
 export interface LedgerStateResponse {

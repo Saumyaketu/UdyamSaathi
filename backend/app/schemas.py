@@ -40,8 +40,10 @@ class Flow1VoiceResponse(BaseModel):
     reply_vernacular: str
     reply_english: str
     audio_url: Optional[str] = None
+    cached: bool = False
     unit_economics: Optional[UnitEconomicsResult] = None
     citations: list[str] = Field(default_factory=list)
+    cached: bool = False
 
 
 class ExtractedDocFields(BaseModel):
@@ -70,6 +72,10 @@ class EligibilityAssessment(BaseModel):
     bank_steps: list[str] = Field(default_factory=list)
     recommended_next_steps: list[str] = Field(default_factory=list)
     citations: list[str] = Field(default_factory=list)
+    disclaimer: str = (
+        "Guidance only — not official financial, legal, or tax advice. "
+        "Verify final eligibility on udyamregistration.gov.in, jansamarth.in, and gst.gov.in."
+    )
 
 
 class Flow2DocResponse(BaseModel):
@@ -85,6 +91,7 @@ class Flow2DocResponse(BaseModel):
     reply_vernacular: str
     reply_english: str
     audio_url: Optional[str] = None
+    cached: bool = False
 
 
 class LedgerEntryOut(BaseModel):
@@ -139,6 +146,7 @@ class MessageDraftResponse(BaseModel):
     draft_vernacular: str
     draft_english: str
     audio_url: Optional[str] = None
+    cached: bool = False
 
 
 class Flow3KhataResponse(BaseModel):
@@ -151,3 +159,4 @@ class Flow3KhataResponse(BaseModel):
     reply_vernacular: str
     reply_english: str
     audio_url: Optional[str] = None
+    cached: bool = False

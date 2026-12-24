@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from app.config import settings
+from app.services.guardrails import cleanup_ephemeral_redacted_files
 
 # Matches 12-digit Aadhaar patterns with optional/multiple spaces or hyphens
 AADHAAR_REGEX = re.compile(r"\b(\d{4})[\s-]*(\d{4})[\s-]*(\d{4})\b")
@@ -165,6 +166,7 @@ def create_redacted_preview_detailed(
             filename = f"redacted_{uuid.uuid4().hex[:10]}.jpg"
             out_path: Path = settings.REDACTED_DIR / filename
             rgb.save(out_path, format="JPEG", quality=82)
+            cleanup_ephemeral_redacted_files(settings.REDACTED_DIR)
             return f"/media/redacted/{filename}", method, len(boxes)
     except Exception:
         return None, "none", 0

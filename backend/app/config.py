@@ -80,6 +80,14 @@ class Settings:
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
     DEMO_MODE: str = os.getenv("DEMO_MODE", "auto").strip().lower()
+    MAX_IMAGE_UPLOAD_MB: float = float(os.getenv("MAX_IMAGE_UPLOAD_MB", "5.0"))
+    MAX_AUDIO_UPLOAD_MB: float = float(os.getenv("MAX_AUDIO_UPLOAD_MB", "4.0"))
+    MAX_AUDIO_DURATION_SECONDS: int = int(os.getenv("MAX_AUDIO_DURATION_SECONDS", "60"))
+    MAX_TEXT_INPUT_CHARS: int = int(os.getenv("MAX_TEXT_INPUT_CHARS", "2000"))
+    REDACTED_TTL_SECONDS: int = int(os.getenv("REDACTED_TTL_SECONDS", "900"))
+    REDACTED_MAX_FILES: int = int(os.getenv("REDACTED_MAX_FILES", "25"))
+    PRESET_CACHE_TTL_SECONDS: int = int(os.getenv("PRESET_CACHE_TTL_SECONDS", "3600"))
+    PRESET_CACHE_MAX_ENTRIES: int = int(os.getenv("PRESET_CACHE_MAX_ENTRIES", "64"))
     DATABASE_PATH: Path = BASE_DIR / "udyam_sathi.db"
     DATA_DIR: Path = BASE_DIR / "data"
     STORAGE_DIR: Path = BASE_DIR / "storage"
@@ -94,6 +102,14 @@ class Settings:
         ).split(",")
         if origin.strip()
     ]
+
+    @property
+    def max_image_upload_bytes(self) -> int:
+        return int(self.MAX_IMAGE_UPLOAD_MB * 1024 * 1024)
+
+    @property
+    def max_audio_upload_bytes(self) -> int:
+        return int(self.MAX_AUDIO_UPLOAD_MB * 1024 * 1024)
 
     @property
     def use_live_gemini(self) -> bool:

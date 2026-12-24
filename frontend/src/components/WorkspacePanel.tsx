@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { ledgerCsvExportUrl, mediaUrl, submitFlow3MessageDraft } from "@/lib/api";
+import { getUiStrings } from "@/lib/i18n";
 import type {
   ActiveFlow,
   CatalogProduct,
@@ -42,6 +43,7 @@ import type {
 interface WorkspacePanelProps {
   activeTab: ActiveFlow;
   onSelectTab: (tab: ActiveFlow) => void;
+  onNavigateFlow?: (flow: ActiveFlow) => void;
   language: string;
   flow1Data: Flow1VoiceResponse | null;
   flow1Baseline: UnitEconomicsResult | null;
@@ -97,6 +99,7 @@ function recomputeUnitEconomics(base: UnitEconomicsResult, patch: Partial<UnitEc
 export default function WorkspacePanel({
   activeTab,
   onSelectTab,
+  onNavigateFlow,
   language,
   flow1Data,
   flow1Baseline,
@@ -110,6 +113,7 @@ export default function WorkspacePanel({
   onDeleteLedgerEntry,
   onRegenerateCatalogCard,
 }: WorkspacePanelProps) {
+  const t = getUiStrings(language);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingRowId, setEditingRowId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState<{
@@ -208,7 +212,7 @@ export default function WorkspacePanel({
             }`}
           >
             <TrendingUp className="w-4 h-4" />
-            <span>Unit Economics</span>
+            <span>{t.wsTabFlow1}</span>
           </button>
           <button
             onClick={() => onSelectTab("flow2")}
@@ -219,7 +223,7 @@ export default function WorkspacePanel({
             }`}
           >
             <FileText className="w-4 h-4" />
-            <span>Mudra &amp; Udyam</span>
+            <span>{t.wsTabFlow2}</span>
           </button>
           <button
             onClick={() => onSelectTab("flow3")}
@@ -230,11 +234,11 @@ export default function WorkspacePanel({
             }`}
           >
             <BookOpen className="w-4 h-4" />
-            <span>Khata &amp; Catalog</span>
+            <span>{t.wsTabFlow3}</span>
           </button>
         </div>
         <span className="hidden sm:inline text-[11px] font-medium text-slate-500 pb-2">
-          Live Founder Workspace
+          {t.wsHeaderLabel}
         </span>
       </div>
 
@@ -245,8 +249,8 @@ export default function WorkspacePanel({
           <>
             {!flow1Data || !flow1Data.unit_economics ? (
               <EmptyState
-                title="Voice Idea Validation & Unit Economics"
-                description="Record a regional voice note or try the sample Jaipur Pickle preset in the WhatsApp chat to generate live break-even math, interactive price/cost sliders, and risk alerts."
+                title={t.wsFlow1EmptyTitle}
+                description={t.wsFlow1EmptyDesc}
               />
             ) : (
               (() => {
@@ -267,33 +271,33 @@ export default function WorkspacePanel({
                         <p className="text-xs text-slate-600 mt-0.5">{flow1Data.english_summary}</p>
                       </div>
                       <span className="text-xs font-semibold bg-white border border-emerald-200 text-emerald-800 px-2.5 py-1 rounded-full shrink-0">
-                        Capital: ₹{ue.capital_inr.toLocaleString("en-IN")}
+                        {t.capitalLabel}: ₹{ue.capital_inr.toLocaleString("en-IN")}
                       </span>
                     </div>
 
                     {/* KPI Grid */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                       <KpiCard
-                        label={`Selling / ${ue.unit_name}`}
+                        label={`${t.sellingPerUnitLabel} / ${ue.unit_name}`}
                         value={`₹${ue.selling_price_inr}`}
                         accent="emerald"
                       />
                       <KpiCard
-                        label="Direct Cost / Unit"
+                        label={t.directCostPerUnitLabel}
                         value={`₹${ue.variable_cost_inr}`}
                         accent="slate"
                       />
                       <KpiCard
-                        label="Break-Even / Mo"
+                        label={t.breakEvenPerMoLabel}
                         value={
                           ue.break_even_units !== null
-                            ? `${ue.break_even_units} units`
-                            : "No margin"
+                            ? `${ue.break_even_units} ${t.unitsSuffix}`
+                            : t.noMarginLabel
                         }
                         accent="amber"
                       />
                       <KpiCard
-                        label="Est. Monthly Profit"
+                        label={t.estMonthlyProfitLabel}
                         value={`₹${ue.projected_monthly_profit_inr.toLocaleString("en-IN")}`}
                         accent={ue.projected_monthly_profit_inr >= 0 ? "emerald" : "rose"}
                       />
@@ -304,7 +308,7 @@ export default function WorkspacePanel({
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
                           <SlidersHorizontal className="w-3.5 h-3.5" />
-                          <span>Live What-If Controls (Synced with Chat)</span>
+                          <span>{t.whatIfTitle}</span>
                         </h4>
                         {flow1Baseline && (
                           <button
@@ -313,14 +317,14 @@ export default function WorkspacePanel({
                             className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 hover:text-emerald-950 bg-white border border-emerald-200 px-2 py-1 rounded-lg"
                           >
                             <RotateCcw className="w-3 h-3" />
-                            <span>Reset to AI Values</span>
+                            <span>{t.resetAiValuesBtn}</span>
                           </button>
                         )}
                       </div>
 
                       <div className="grid sm:grid-cols-2 gap-3 text-xs">
                         <SliderControl
-                          label={`Selling Price / ${ue.unit_name}`}
+                          label={`${t.sellingPerUnitLabel} / ${ue.unit_name}`}
                           value={ue.selling_price_inr}
                           min={10}
                           max={priceMax}
@@ -331,7 +335,7 @@ export default function WorkspacePanel({
                           }
                         />
                         <SliderControl
-                          label="Direct Cost / Unit"
+                          label={t.directCostPerUnitLabel}
                           value={ue.variable_cost_inr}
                           min={0}
                           max={costMax}
@@ -342,7 +346,7 @@ export default function WorkspacePanel({
                           }
                         />
                         <SliderControl
-                          label="Monthly Fixed Overhead"
+                          label={t.monthlyFixedOverheadLabel}
                           value={ue.monthly_fixed_overhead_inr}
                           min={0}
                           max={overheadMax}
@@ -355,7 +359,7 @@ export default function WorkspacePanel({
                           }
                         />
                         <SliderControl
-                          label="Target Units / Month"
+                          label={t.targetUnitsMoLabel}
                           value={ue.target_monthly_units}
                           min={10}
                           max={targetMax}
@@ -368,7 +372,7 @@ export default function WorkspacePanel({
 
                       <div className="flex items-center justify-between gap-2 pt-2 border-t border-emerald-200/70 text-xs flex-wrap">
                         <label className="flex items-center gap-2 font-medium text-slate-700">
-                          <span>Startup Capital (₹):</span>
+                          <span>{t.startupCapitalLabel}</span>
                           <input
                             type="number"
                             min={0}
@@ -382,16 +386,14 @@ export default function WorkspacePanel({
                             className="w-28 border border-slate-300 bg-white rounded-md px-2 py-1 font-bold text-slate-900"
                           />
                         </label>
-                        <span className="text-[11px] text-emerald-800">
-                          Tip: You can also say <em>&ldquo;jar cost is ₹18, not ₹20&rdquo;</em> in chat!
-                        </span>
+                        <span className="text-[11px] text-emerald-800">{t.whatIfChatTip}</span>
                       </div>
                     </div>
 
                     {/* Editable Cost Breakdown */}
                     <div className="border border-slate-200 rounded-xl p-3.5">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">
-                        Per-Unit Cost Breakdown ({ue.unit_name})
+                        {t.costBreakdownTitle} ({ue.unit_name})
                       </h4>
                       <div className="space-y-2">
                         {ue.cost_breakdown.map((c, idx) => (
@@ -424,7 +426,7 @@ export default function WorkspacePanel({
                           </div>
                         ))}
                         <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-sm font-bold text-emerald-700">
-                          <span>Contribution Margin / Unit</span>
+                          <span>{t.contributionMarginLabel}</span>
                           <span>₹{ue.contribution_margin_inr}</span>
                         </div>
                       </div>
@@ -435,7 +437,7 @@ export default function WorkspacePanel({
                       <div className="border border-amber-200 bg-amber-50/70 rounded-xl p-3.5">
                         <div className="flex items-center gap-1.5 text-amber-800 font-bold text-xs uppercase mb-2">
                           <AlertTriangle className="w-4 h-4" />
-                          <span>Local Risk Watchlist</span>
+                          <span>{t.riskWatchlistTitle}</span>
                         </div>
                         <ul className="space-y-1.5 text-xs text-slate-700 list-disc pl-4">
                           {ue.risks.map((r, i) => (
@@ -447,17 +449,27 @@ export default function WorkspacePanel({
                       <div className="border border-blue-200 bg-blue-50/70 rounded-xl p-3.5">
                         <div className="flex items-center gap-1.5 text-blue-800 font-bold text-xs uppercase mb-2">
                           <IndianRupee className="w-4 h-4" />
-                          <span>Recommended Credit Fit</span>
+                          <span>{t.recommendedCreditTitle}</span>
                         </div>
                         <div className="text-sm font-bold text-slate-900">
                           {ue.recommended_mudra_tier}
                         </div>
                         <div className="text-xs text-slate-700 mt-1">
-                          Limit: {ue.mudra_limit_label} (Zero collateral)
+                          {t.limitLabel}: {ue.mudra_limit_label} ({t.zeroCollateralLabel})
                         </div>
                         <p className="text-[11px] text-slate-500 mt-2">{ue.assumptions_note}</p>
                       </div>
                     </div>
+
+                    {onNavigateFlow && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateFlow("flow2")}
+                        className="w-full py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2"
+                      >
+                        <span>{t.nextStepToFlow2}</span>
+                      </button>
+                    )}
                   </div>
                 );
               })()
@@ -470,8 +482,8 @@ export default function WorkspacePanel({
           <>
             {!flow2Data ? (
               <EmptyState
-                title="PII-Masked OCR → Udyam & PM Mudra Pre-Fill"
-                description="Choose Goods or Services, check consent before uploading a synthetic ID card (or click the Flow 2 preset), and see OCR-guided PII redaction, GST thresholds, and your localized checklist."
+                title={t.wsFlow2EmptyTitle}
+                description={t.wsFlow2EmptyDesc}
               />
             ) : (
               <div className="space-y-4">
@@ -481,19 +493,17 @@ export default function WorkspacePanel({
                     <ShieldCheck className="w-6 h-6 text-emerald-300 shrink-0" />
                     <div>
                       <div className="text-sm font-bold">
-                        PII Protection Active • {flow2Data.extracted_fields.masked_id_number}
+                        {t.piiProtectionActive} • {flow2Data.extracted_fields.masked_id_number}
                       </div>
-                      <div className="text-xs text-emerald-200">
-                        Raw ID upload processed in-memory only; digits masked before display &amp; PDF export.
-                      </div>
+                      <div className="text-xs text-emerald-200">{t.piiProtectionSub}</div>
                     </div>
                   </div>
                   {flow2Data.extracted_fields.redaction_method &&
                     flow2Data.extracted_fields.redaction_method !== "none" && (
                       <span className="text-[10.5px] font-bold bg-emerald-700/80 border border-emerald-500/50 px-2 py-1 rounded-full">
                         {flow2Data.extracted_fields.redaction_method === "ocr_boxes"
-                          ? `OCR Boxes (${flow2Data.extracted_fields.redaction_boxes_count || 1})`
-                          : "Auto-Band Blur Fallback"}
+                          ? `${t.ocrBoxesBadge} (${flow2Data.extracted_fields.redaction_boxes_count || 1})`
+                          : t.autoBandBadge}
                       </span>
                     )}
                 </div>
@@ -502,18 +512,18 @@ export default function WorkspacePanel({
                 <div className="grid sm:grid-cols-2 gap-3">
                   <div className="border border-slate-200 rounded-xl p-3.5 space-y-2 text-sm">
                     <h4 className="text-xs font-bold uppercase text-slate-500">
-                      Extracted &amp; Masked Fields
+                      {t.extractedMaskedTitle}
                     </h4>
-                    <DetailRow label="Applicant" value={flow2Data.extracted_fields.holder_name} />
-                    <DetailRow label="Document" value={flow2Data.extracted_fields.doc_type} />
+                    <DetailRow label={t.applicantLabel} value={flow2Data.extracted_fields.holder_name} />
+                    <DetailRow label={t.documentLabel} value={flow2Data.extracted_fields.doc_type} />
                     <DetailRow
-                      label="Masked ID"
+                      label={t.maskedIdLabel}
                       value={flow2Data.extracted_fields.masked_id_number}
                       highlight
                     />
-                    <DetailRow label="Location" value={flow2Data.extracted_fields.city_or_state} />
+                    <DetailRow label={t.locationLabel} value={flow2Data.extracted_fields.city_or_state} />
                     <DetailRow
-                      label="Activity"
+                      label={t.activityLabel}
                       value={flow2Data.extracted_fields.business_activity}
                     />
                   </div>
@@ -534,7 +544,7 @@ export default function WorkspacePanel({
                   ) : (
                     <div className="border border-dashed border-slate-300 rounded-xl p-4 flex flex-col items-center justify-center text-center text-xs text-slate-500 bg-slate-50">
                       <ShieldCheck className="w-7 h-7 text-emerald-600 mb-1" />
-                      <span>Synthetic mock ID fields extracted cleanly without storing raw documents.</span>
+                      <span>{t.syntheticIdNotice}</span>
                     </div>
                   )}
                 </div>
@@ -543,10 +553,10 @@ export default function WorkspacePanel({
                 <div className="border border-slate-200 rounded-xl p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <h4 className="text-xs font-bold uppercase text-slate-500">
-                      Grounded Scheme Eligibility (Verified Rules)
+                      {t.groundedEligibilityTitle}
                     </h4>
                     <span className="text-[10.5px] font-bold uppercase bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
-                      GST Basis: {flow2Data.eligibility.supply_type === "services" ? "Services (₹20L)" : "Goods (₹40L)"}
+                      {t.gstBasisLabel}: {flow2Data.eligibility.supply_type === "services" ? t.servicesOptionLabel : t.goodsOptionLabel}
                     </span>
                   </div>
                   <div className="grid sm:grid-cols-3 gap-2.5 text-xs">
@@ -561,11 +571,11 @@ export default function WorkspacePanel({
                         {flow2Data.eligibility.mudra_category}
                       </div>
                       <p className="text-slate-600 mt-1">
-                        {flow2Data.eligibility.mudra_limit_label} • No collateral required.
+                        {flow2Data.eligibility.mudra_limit_label} • {t.collateralFreeNote}
                       </p>
                     </div>
                     <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5">
-                      <div className="font-bold text-amber-700">GST Threshold Check</div>
+                      <div className="font-bold text-amber-700">{t.gstThresholdCheckTitle}</div>
                       <p className="text-slate-600 mt-1">{flow2Data.eligibility.gst_status}</p>
                     </div>
                   </div>
@@ -578,13 +588,13 @@ export default function WorkspacePanel({
                   <div className="border border-emerald-200 bg-emerald-50/40 rounded-xl p-3.5 space-y-3">
                     <h4 className="text-xs font-bold uppercase text-emerald-800 flex items-center gap-1.5">
                       <ClipboardList className="w-4 h-4" />
-                      <span>Localized Mudra / Udyam Checklist</span>
+                      <span>{t.localizedChecklistTitle}</span>
                     </h4>
                     <div className="grid sm:grid-cols-2 gap-3 text-xs">
                       {flow2Data.eligibility.document_checklist &&
                         flow2Data.eligibility.document_checklist.length > 0 && (
                           <div className="bg-white border border-slate-200 rounded-lg p-2.5">
-                            <div className="font-bold text-slate-800 mb-1.5">Documents Ready</div>
+                            <div className="font-bold text-slate-800 mb-1.5">{t.docsReadyTitle}</div>
                             <ul className="space-y-1 text-slate-700 list-disc pl-4">
                               {flow2Data.eligibility.document_checklist.map((doc, i) => (
                                 <li key={i}>{doc}</li>
@@ -596,7 +606,7 @@ export default function WorkspacePanel({
                         flow2Data.eligibility.bank_steps.length > 0 && (
                           <div className="bg-white border border-slate-200 rounded-lg p-2.5">
                             <div className="font-bold text-slate-800 mb-1.5">
-                              Bank / JanSamarth Steps
+                              {t.bankStepsTitle}
                             </div>
                             <ol className="space-y-1 text-slate-700 list-decimal pl-4">
                               {flow2Data.eligibility.bank_steps.map((step, i) => (
@@ -624,7 +634,7 @@ export default function WorkspacePanel({
                       className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition"
                     >
                       <FileDown className="w-4 h-4" />
-                      <span>Download Bilingual Mudra/Udyam PDF</span>
+                      <span>{t.downloadPdfBtn}</span>
                     </a>
                   )}
                   <a
@@ -634,7 +644,7 @@ export default function WorkspacePanel({
                     className="inline-flex items-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition"
                   >
                     <FileText className="w-4 h-4" />
-                    <span>Open Printable Bilingual Summary</span>
+                    <span>{t.openPrintableBtn}</span>
                   </a>
                 </div>
 
@@ -644,9 +654,25 @@ export default function WorkspacePanel({
                   </div>
                 )}
 
-                <div className="text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-                  <strong>Grounding Sources:</strong> {flow2Data.eligibility.citations.join(" • ")}
+                {/* Non-Advisory Scheme Disclaimer */}
+                <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-[11px] text-slate-600 flex items-start gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                  <span>{t.nonAdvisoryDisclaimer}</span>
                 </div>
+
+                <div className="text-[11px] text-slate-500 border-t border-slate-100 pt-2">
+                  <strong>{t.groundingSourcesLabel}</strong> {flow2Data.eligibility.citations.join(" • ")}
+                </div>
+
+                {onNavigateFlow && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateFlow("flow3")}
+                    className="w-full py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2"
+                  >
+                    <span>{t.nextStepToFlow3}</span>
+                  </button>
+                )}
               </div>
             )}
           </>
@@ -659,17 +685,17 @@ export default function WorkspacePanel({
             <div className="space-y-2.5">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <KpiCard
-                  label="Total Sales"
+                  label={t.totalSalesLabel}
                   value={`₹${ledgerSummary.total_sales_inr.toLocaleString("en-IN")}`}
                   accent="emerald"
                 />
                 <KpiCard
-                  label="Total Expenses"
+                  label={t.totalExpensesLabel}
                   value={`₹${ledgerSummary.total_expenses_inr.toLocaleString("en-IN")}`}
                   accent="amber"
                 />
                 <KpiCard
-                  label="Net Cashflow"
+                  label={t.netCashflowLabel}
                   value={`₹${ledgerSummary.net_cashflow_inr.toLocaleString("en-IN")}`}
                   accent={ledgerSummary.net_cashflow_inr >= 0 ? "emerald" : "rose"}
                 />
@@ -683,15 +709,15 @@ export default function WorkspacePanel({
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg px-2.5 py-1.5 transition"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />
-                    <span>Export CSV</span>
+                    <span>{t.exportCsvBtn}</span>
                   </a>
                   <button
                     onClick={onResetLedger}
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-rose-600 border border-slate-200 rounded-lg px-2.5 py-1.5 transition"
-                    title="Clear demo ledger"
+                    title={t.resetAllBtn}
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reset All</span>
+                    <span>{t.resetAllBtn}</span>
                   </button>
                 </div>
               )}
@@ -700,19 +726,19 @@ export default function WorkspacePanel({
             {/* Ledger Table with Inline Edit & Delete */}
             {ledgerEntries.length === 0 ? (
               <EmptyState
-                title="Digital Khata & WhatsApp Catalog"
-                description="Snap or upload a handwritten ledger note (or click the Flow 3 preset in chat) to digitize sales, expenses, stock, edit OCR misreads inline, export CSV, and generate a downloadable WhatsApp catalog card PNG."
+                title={t.wsFlow3EmptyTitle}
+                description={t.wsFlow3EmptyDesc}
               />
             ) : (
               <div className="border border-slate-200 rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs sm:text-sm min-w-[520px]">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                     <tr>
-                      <th className="py-2 px-2.5">Item</th>
-                      <th className="py-2 px-2.5">Type</th>
-                      <th className="py-2 px-2.5">Qty</th>
-                      <th className="py-2 px-2.5 text-right">Amount</th>
-                      <th className="py-2 px-2.5 text-right w-20">Edit</th>
+                      <th className="py-2 px-2.5">{t.colItem}</th>
+                      <th className="py-2 px-2.5">{t.colType}</th>
+                      <th className="py-2 px-2.5">{t.colQty}</th>
+                      <th className="py-2 px-2.5 text-right">{t.colAmount}</th>
+                      <th className="py-2 px-2.5 text-right w-20">{t.colEdit}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -861,7 +887,7 @@ export default function WorkspacePanel({
               <div className="space-y-2.5">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                   <ShoppingBag className="w-4 h-4 text-emerald-600" />
-                  <span>Shareable WhatsApp Catalog Cards (Text + PNG)</span>
+                  <span>{t.catalogCardsTitle}</span>
                 </h4>
                 <div className="grid gap-3">
                   {catalogProducts.map((prod, idx) => {
@@ -908,12 +934,12 @@ export default function WorkspacePanel({
                                 {copiedId === key ? (
                                   <>
                                     <CheckCircle2 className="w-3.5 h-3.5" />
-                                    <span>Copied!</span>
+                                    <span>{t.copiedLabel}</span>
                                   </>
                                 ) : (
                                   <>
                                     <Copy className="w-3.5 h-3.5" />
-                                    <span>Copy WhatsApp Text</span>
+                                    <span>{t.copyWhatsappBtn}</span>
                                   </>
                                 )}
                               </button>
@@ -924,7 +950,7 @@ export default function WorkspacePanel({
                                   className="inline-flex items-center gap-1.5 text-xs font-semibold bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 px-3 py-1.5 rounded-lg transition"
                                 >
                                   <Download className="w-3.5 h-3.5" />
-                                  <span>Download Card PNG</span>
+                                  <span>{t.downloadCardPngBtn}</span>
                                 </a>
                               ) : prod.id ? (
                                 <button
@@ -945,7 +971,7 @@ export default function WorkspacePanel({
                                   ) : (
                                     <ImageIcon className="w-3.5 h-3.5" />
                                   )}
-                                  <span>Generate Card PNG</span>
+                                  <span>{t.generateCardPngBtn}</span>
                                 </button>
                               ) : null}
                             </div>
@@ -962,14 +988,14 @@ export default function WorkspacePanel({
             <div className="border border-slate-200 bg-slate-50/70 rounded-xl p-3.5 space-y-2.5">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
                 <MessageSquarePlus className="w-4 h-4 text-emerald-600" />
-                <span>WhatsApp Business Message Drafts</span>
+                <span>{t.messageDraftsTitle}</span>
               </h4>
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
-                    { id: "customer_followup", label: "Customer Follow-Up" },
-                    { id: "supplier_negotiation", label: "Supplier Negotiation" },
-                    { id: "payment_reminder", label: "Polite Payment Reminder" },
+                    { id: "customer_followup", label: t.draftCustomerFollowup },
+                    { id: "supplier_negotiation", label: t.draftSupplierNegotiation },
+                    { id: "payment_reminder", label: t.draftPaymentReminder },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -991,7 +1017,7 @@ export default function WorkspacePanel({
                   type="text"
                   value={draftContext}
                   onChange={(e) => setDraftContext(e.target.value)}
-                  placeholder="Optional detail (e.g. 50 glass jars bulk order, ₹450 pending)..."
+                  placeholder={t.draftPlaceholder}
                   className="flex-1 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 min-w-0"
                 />
                 <button
@@ -1001,12 +1027,38 @@ export default function WorkspacePanel({
                   className="shrink-0 inline-flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition"
                 >
                   {draftLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Draft</span>
+                  <span>{t.draftBtn}</span>
                 </button>
               </div>
-              {draftError && <p className="text-xs text-rose-600">{draftError}</p>}
+              {draftError && (
+                <div className="flex items-center justify-between gap-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+                  <span>{draftError}</span>
+                  <button
+                    type="button"
+                    onClick={handleGenerateDraft}
+                    className="shrink-0 font-bold underline hover:text-rose-900"
+                  >
+                    {t.retryBtn}
+                  </button>
+                </div>
+              )}
               {draftResult && (
                 <div className="bg-white border border-emerald-200 rounded-lg p-3 space-y-2">
+                  {draftResult.mode === "demo_fallback" && draftResult.fallback_reason && (
+                    <div className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 text-amber-900 rounded-md px-2 py-1 text-[11px]">
+                      <span className="truncate">
+                        <strong>{t.fallbackBadgeTitle}:</strong> {draftResult.fallback_reason}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={draftLoading}
+                        onClick={handleGenerateDraft}
+                        className="shrink-0 font-bold text-amber-900 underline hover:text-amber-950"
+                      >
+                        {t.retryBtn}
+                      </button>
+                    </div>
+                  )}
                   <p className="text-xs sm:text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
                     {draftResult.draft_vernacular}
                   </p>
@@ -1022,7 +1074,7 @@ export default function WorkspacePanel({
                   )}
                   <details className="text-[11px] text-slate-600">
                     <summary className="cursor-pointer font-semibold text-emerald-700">
-                      English translation
+                      {t.englishTranslationLabel}
                     </summary>
                     <p className="mt-1">{draftResult.draft_english}</p>
                   </details>
@@ -1034,12 +1086,12 @@ export default function WorkspacePanel({
                     {copiedId === "wa-draft" ? (
                       <>
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Copied draft!</span>
+                        <span>{t.copiedDraftLabel}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-3.5 h-3.5" />
-                        <span>Copy Draft for WhatsApp</span>
+                        <span>{t.copyDraftBtn}</span>
                       </>
                     )}
                   </button>

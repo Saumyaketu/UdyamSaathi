@@ -9,10 +9,11 @@ UdyamSaathi meets first-time, women, and Tier-2/Tier-3 micro-entrepreneurs insid
 
 ## Live Prototype Links
 
-- **Frontend (Vercel):** `<DEPLOYED_VERCEL_URL>` *(deploy `frontend/` with `NEXT_PUBLIC_API_URL` pointing to the backend below)*
-- **Backend API (Render):** `<DEPLOYED_RENDER_URL>/api/health` *(with `GEMINI_API_KEY` configured and `CORS_ORIGINS` locked to the Vercel URL)*
+- **Live Web App (Vercel):** https://saumyaketu-udyamsaathi.vercel.app
+- **Backend API Health (Render):** https://udyamsathi-api.onrender.com/api/health
+- **Interactive API Docs (FastAPI):** https://udyamsathi-api.onrender.com/docs
 
-> **Note:** Both services run on free/starter tiers; if the backend has been idle, the first request may take ~30s to wake up.
+> **Note:** Both services run on free/starter tiers; if the Render backend has been idle, the first request may take ~30–50s to wake up (the UI automatically retries `/api/health` while waking).
 
 ---
 
@@ -162,10 +163,10 @@ pytest -v
 - Set environment variables in the Render dashboard:
   - `GEMINI_API_KEY`: `<your Google AI Studio key>`
   - `DEMO_MODE`: `auto`
-  - `CORS_ORIGINS`: `https://<your-vercel-domain>.vercel.app` *(no trailing slash; locked strictly to your Vercel frontend)*
+  - `CORS_ORIGINS`: `https://saumyaketu-udyamsaathi.vercel.app` *(no trailing slash; locked strictly to your Vercel frontend)*
 
 ### 2. Deploy Frontend → Vercel
 - Import the repository in Vercel with **Root Directory** set to `frontend`.
 - Set environment variable:
-  - `NEXT_PUBLIC_API_URL`: `https://<your-render-service>.onrender.com` *(no trailing slash)*
-- Deploy, then verify `CORS_ORIGINS` on Render matches the final Vercel URL exactly and test in an **incognito browser window**.
+  - `NEXT_PUBLIC_API_URL`: `https://udyamsathi-api.onrender.com` *(no trailing slash)*
+- Deploy, then verify `CORS_ORIGINS` on Render matches the final Vercel URL (`https://saumyaketu-udyamsaathi.vercel.app`) and test in an **incognito browser window**.

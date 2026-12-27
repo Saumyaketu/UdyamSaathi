@@ -713,3 +713,17 @@ def test_ephemeral_redacted_cleanup_and_preset_caching(monkeypatch: pytest.Monke
         assert purge_res.status_code == 200
         assert cleanup_ephemeral_redacted_files(settings.REDACTED_DIR) == 0
         assert client.get("/api/health").json()["limits"]["max_audio_duration_seconds"] == 60
+
+
+def test_root_and_cors_strict_allowlist():
+    with TestClient(app) as client:
+        root_res = client.get("/")
+        assert root_res.status_code == 200
+        assert root_res.json()["status"] == "ok"
+
+        allowed_origin = settings.CORS_ORIGINS[0]
+        ok_cors = client.get("/api/health", headers={"Origin": allowed_origin})
+        assert ok_cors.headers.get("access-control-allow-origin") == allowed_origin
+
+        blocked_cors = client.get("/api/health", headers={"Origin": "https://evil.example.com"})
+        assert blocked_cors.headers.get("access-control-allow-origin") is None

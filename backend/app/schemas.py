@@ -40,7 +40,6 @@ class Flow1VoiceResponse(BaseModel):
     reply_vernacular: str
     reply_english: str
     audio_url: Optional[str] = None
-    cached: bool = False
     unit_economics: Optional[UnitEconomicsResult] = None
     citations: list[str] = Field(default_factory=list)
     cached: bool = False

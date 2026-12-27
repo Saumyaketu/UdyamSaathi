@@ -119,6 +119,48 @@ function pickSupportedAudioMime(): string {
   return candidates.find((mime) => MediaRecorder.isTypeSupported(mime)) || "";
 }
 
+function compressImageForUpload(file: File, maxDim = 1600, quality = 0.85): Promise<File> {
+  if (file.size <= 1.5 * 1024 * 1024) {
+    return Promise.resolve(file);
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objUrl);
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const targetW = Math.max(1, Math.round(img.width * scale));
+      const targetH = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob || blob.size >= file.size) {
+            resolve(file);
+            return;
+          }
+          const baseName = file.name.replace(/\.[^.]+$/, "") || "upload";
+          resolve(new File([blob], `${baseName}.jpg`, { type: "image/jpeg" }));
+        },
+        "image/jpeg",
+        quality
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      resolve(file);
+    };
+    img.src = objUrl;
+  });
+}
+
 function nowTime(): string {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
@@ -185,26 +227,41 @@ export default function HomePage() {
   const sentObjectUrlsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    fetchHealth()
-      .then((h) => {
-        setHealth(h);
-        if (h.supported_languages?.length) {
-          setLanguages(h.supported_languages);
-        }
-      })
-      .catch(() => {
-        setHealth(null);
-      });
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-    fetchLedgerState()
-      .then((data) => {
-        setLedgerEntries(data.entries);
-        setLedgerSummary(data.summary);
-        setCatalogProducts(data.catalog);
-      })
-      .catch(() => {
-        // Backend might not be running yet
-      });
+    const loadInitialState = (attempt = 0) => {
+      fetchHealth()
+        .then((h) => {
+          if (cancelled) return;
+          setHealth(h);
+          if (h.supported_languages?.length) {
+            setLanguages(h.supported_languages);
+          }
+          fetchLedgerState()
+            .then((data) => {
+              if (cancelled) return;
+              setLedgerEntries(data.entries);
+              setLedgerSummary(data.summary);
+              setCatalogProducts(data.catalog);
+            })
+            .catch(() => {});
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setHealth(null);
+          // Retry briefly for Render free-tier cold-start wakeups
+          if (attempt < 4) {
+            retryTimer = setTimeout(() => loadInitialState(attempt + 1), 4000);
+          }
+        });
+    };
+
+    loadInitialState(0);
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -238,21 +295,22 @@ export default function HomePage() {
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
     setErrorBanner(null);
     setRetryableErrorAction(null);
 
     const isImageMime =
-      file.type.startsWith("image/") ||
-      /\.(png|jpe?g|webp|bmp|gif)$/i.test(file.name);
+      rawFile.type.startsWith("image/") ||
+      /\.(png|jpe?g|webp|bmp|gif)$/i.test(rawFile.name);
     if (!isImageMime) {
       setErrorBanner(t.invalidImageTypeError);
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
+    const file = await compressImageForUpload(rawFile);
     const maxBytes = maxImageMb * 1024 * 1024;
     if (file.size > maxBytes) {
       const actualMb = (file.size / (1024 * 1024)).toFixed(2);
@@ -809,10 +867,10 @@ export default function HomePage() {
       </div>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 grid lg:grid-cols-12 gap-4 items-stretch">
+      <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 grid lg:grid-cols-12 gap-4 items-stretch min-w-0">
         {/* Left: WhatsApp-Style Mobile Simulator */}
         <section
-          className={`lg:col-span-5 flex flex-col h-[72dvh] min-h-[480px] lg:h-[calc(100dvh-100px)] bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden ${
+          className={`lg:col-span-5 min-w-0 flex flex-col h-[72dvh] min-h-[480px] lg:h-[calc(100dvh-100px)] bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden ${
             mobileView === "workspace" ? "hidden lg:flex" : "flex"
           }`}
         >
@@ -1266,7 +1324,7 @@ export default function HomePage() {
 
         {/* Right: Live Founder Workspace */}
         <section
-          className={`lg:col-span-7 min-h-[520px] lg:h-[calc(100dvh-100px)] ${
+          className={`lg:col-span-7 min-w-0 min-h-[520px] lg:h-[calc(100dvh-100px)] ${
             mobileView === "chat" ? "hidden lg:block" : "block"
           }`}
         >

@@ -88,7 +88,11 @@ class Settings:
     REDACTED_MAX_FILES: int = int(os.getenv("REDACTED_MAX_FILES", "25"))
     PRESET_CACHE_TTL_SECONDS: int = int(os.getenv("PRESET_CACHE_TTL_SECONDS", "3600"))
     PRESET_CACHE_MAX_ENTRIES: int = int(os.getenv("PRESET_CACHE_MAX_ENTRIES", "64"))
-    DATABASE_PATH: Path = BASE_DIR / "udyam_sathi.db"
+    DATABASE_PATH: Path = (
+        Path(os.getenv("DATABASE_URL")[len("sqlite:///"):])
+        if os.getenv("DATABASE_URL", "").startswith("sqlite:///")
+        else BASE_DIR / "udyam_sathi.db"
+    )
     DATA_DIR: Path = BASE_DIR / "data"
     STORAGE_DIR: Path = BASE_DIR / "storage"
     AUDIO_DIR: Path = STORAGE_DIR / "audio"
@@ -96,12 +100,13 @@ class Settings:
     REDACTED_DIR: Path = STORAGE_DIR / "redacted"
     CATALOG_DIR: Path = STORAGE_DIR / "catalog"
     CORS_ORIGINS: list[str] = [
-        origin.strip()
+        origin.strip().rstrip("/")
         for origin in os.getenv(
             "CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
         ).split(",")
         if origin.strip()
     ]
+    CORS_ALLOW_ORIGIN_REGEX: str = os.getenv("CORS_ALLOW_ORIGIN_REGEX", "").strip()
 
     @property
     def max_image_upload_bytes(self) -> int:

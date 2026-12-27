@@ -509,8 +509,8 @@ export default function WorkspacePanel({
                 </div>
 
                 {/* Redacted Preview + Extracted Fields */}
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <div className="border border-slate-200 rounded-xl p-3.5 space-y-2 text-sm">
+                <div className="grid sm:grid-cols-2 gap-3 min-w-0">
+                  <div className="border border-slate-200 rounded-xl p-3.5 space-y-2 text-sm min-w-0">
                     <h4 className="text-xs font-bold uppercase text-slate-500">
                       {t.extractedMaskedTitle}
                     </h4>
@@ -529,11 +529,11 @@ export default function WorkspacePanel({
                   </div>
 
                   {flow2Data.redacted_preview_url ? (
-                    <div className="border border-slate-200 rounded-xl p-3 flex flex-col items-center justify-center bg-slate-50">
+                    <div className="border border-slate-200 rounded-xl p-3 flex flex-col items-center justify-center bg-slate-50 min-w-0 overflow-hidden">
                       <img
                         src={mediaUrl(flow2Data.redacted_preview_url) || ""}
                         alt="PII Masked Preview"
-                        className="rounded-lg max-h-44 object-contain border border-slate-200"
+                        className="rounded-lg w-full max-w-full max-h-44 object-contain border border-slate-200"
                       />
                       <span className="text-[11px] text-slate-500 mt-1.5 text-center">
                         {flow2Data.extracted_fields.redaction_method === "ocr_boxes"
@@ -560,23 +560,23 @@ export default function WorkspacePanel({
                     </span>
                   </div>
                   <div className="grid sm:grid-cols-3 gap-2.5 text-xs">
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5">
-                      <div className="font-bold text-emerald-700">
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 min-w-0">
+                      <div className="font-bold text-emerald-700 break-words">
                         {flow2Data.eligibility.udyam_category}
                       </div>
-                      <p className="text-slate-600 mt-1">{flow2Data.eligibility.udyam_rule_summary}</p>
+                      <p className="text-slate-600 mt-1 break-words">{flow2Data.eligibility.udyam_rule_summary}</p>
                     </div>
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5">
-                      <div className="font-bold text-blue-700">
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 min-w-0">
+                      <div className="font-bold text-blue-700 break-words">
                         {flow2Data.eligibility.mudra_category}
                       </div>
-                      <p className="text-slate-600 mt-1">
+                      <p className="text-slate-600 mt-1 break-words">
                         {flow2Data.eligibility.mudra_limit_label} • {t.collateralFreeNote}
                       </p>
                     </div>
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5">
-                      <div className="font-bold text-amber-700">{t.gstThresholdCheckTitle}</div>
-                      <p className="text-slate-600 mt-1">{flow2Data.eligibility.gst_status}</p>
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 min-w-0">
+                      <div className="font-bold text-amber-700 break-words">{t.gstThresholdCheckTitle}</div>
+                      <p className="text-slate-600 mt-1 break-words">{flow2Data.eligibility.gst_status}</p>
                     </div>
                   </div>
                 </div>
@@ -1198,10 +1198,10 @@ function DetailRow({
   highlight?: boolean;
 }) {
   return (
-    <div className="flex justify-between gap-2 border-b border-slate-100 pb-1.5 last:border-none last:pb-0">
-      <span className="text-slate-500 text-xs">{label}</span>
+    <div className="flex justify-between gap-2 border-b border-slate-100 pb-1.5 last:border-none last:pb-0 min-w-0">
+      <span className="text-slate-500 text-xs shrink-0">{label}</span>
       <span
-        className={`text-xs text-right ${
+        className={`text-xs text-right break-words min-w-0 ${
           highlight ? "font-bold text-emerald-700" : "font-medium text-slate-800"
         }`}
       >

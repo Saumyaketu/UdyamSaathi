@@ -395,6 +395,11 @@ Grounded local benchmark reference (ONLY use if it matches the founder's actual 
 
 Latest founder input text (may be empty if voice audio is attached): {text or "(see attached voice note)"}
 
+Audio & Hinglish handling rules:
+- Voice notes may include street/kitchen/shop background noise, pauses, regional accents, or Hinglish/regional code-mixing (e.g., "Mera budget 20 hazaar hai, Pune mein boutique kholna chahti hoon"). Focus on the speaker's core business intent and ignore ambient noise.
+- Convert spoken Indian number words accurately (e.g., "paanch sau" = 500, "pandra hazaar" = 15000, "dedh lakh" = 150000).
+- Write "transcript" cleanly in the speaker's original language/script (or Hinglish if spoken in Hinglish).
+
 First classify the founder's latest message into one of two intents:
 1. "idea_analysis": The founder is proposing a NEW business idea, OR updating the city, capital/budget, selling price, volume, fixed overhead, or cost assumptions (e.g. "Actually jar cost is ₹18, not ₹20" or "What if I sell at ₹160?").
    - If updating the CURRENT business, KEEP all unmentioned fields from the active workspace (business_type, city_or_region, capital_inr, unit_name, monthly_fixed_overhead_inr, target_monthly_units, and other cost_breakdown items) unchanged! Update ONLY the mentioned item/price and set variable_cost_inr to the exact sum of cost_breakdown items.
@@ -735,6 +740,13 @@ def run_flow3_khata_catalog(
 You are UdyamSaathi reading a micro-entrepreneur's handwritten khata (daily ledger) photo or product note.
 Target language for vernacular fields: {lang_cfg.name} ({lang_cfg.native_name}).
 Text note from user: {notes or "See attached handwritten khata/product image"}
+
+Handwritten Khata extraction rules:
+- Photos may have messy handwriting, slanted framing, mixed Hindi/regional script + English words, Devanagari/regional digits, and symbols like ₹, Rs., /-, x, pcs, pkt, kg, baki, udhaar, jama, kharch.
+- Extract ONLY individual line items (sales, expenses, or inventory). Do NOT extract grand total / summary lines (e.g., "Total", "Grand Total", "कुल योग", "टोटल") as separate rows, otherwise cashflow totals will be double-counted!
+- Ignore crossed-out or scribbled-over entries.
+- Map customer sales / baki / udhaar given to "sale", raw material / packaging / transport / labor costs to "expense", and stock counts on hand to "inventory".
+- Always generate at least 1 shareable WhatsApp product catalog card based on the main product sold or noted.
 
 Extract ledger entries (sales, expenses, or inventory) and generate 1-2 WhatsApp-ready product catalog cards.
 Return ONLY valid JSON:

@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: udyamsathi-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: DEMO_MODE
+        value: auto
+      - key: TTS_PROVIDER
+        value: edge_tts
+      - key: CORS_ORIGINS
+        sync: false

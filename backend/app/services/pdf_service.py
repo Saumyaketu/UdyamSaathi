@@ -185,7 +185,7 @@ def render_html_to_pdf_with_fallback(html_path: Path, pdf_path: Path) -> tuple[b
         except Exception:
             pass
 
-    # 2. Try Playwright Chromium if installed (e.g. Render/Railway Docker builds)
+    # 2. Try Playwright Chromium if installed (e.g. Render Docker builds)
     try:
         from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
 
